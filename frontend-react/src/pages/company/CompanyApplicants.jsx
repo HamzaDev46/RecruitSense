@@ -658,16 +658,44 @@ const CompanyApplicants = () => {
 
   const selectedJobSeeker = selectedApplication?.job_seeker || null
   const selectedResume = selectedJobSeeker?.resume || null
-  const missingSkills = selectedApplication?.skill_gaps || []
+  const requiredSkills = splitSkills(selectedApplication?.job_posting?.required_skills || job?.required_skills)
+  const candidateSkills = splitSkills(selectedJobSeeker?.skills)
+  const finalScore = scoreNumber(selectedApplication?.final_score)
+
+  const effectiveMissingSkills = useMemo(() => {
+    if (Array.isArray(selectedApplication?.skill_gaps) && selectedApplication.skill_gaps.length > 0) {
+      return selectedApplication.skill_gaps
+    }
+    const req = requiredSkills
+    const cand = candidateSkills.map((s) => s.toLowerCase())
+    let missing = req.filter((r) => !cand.some((c) => c.includes(r.toLowerCase()) || r.toLowerCase().includes(c)))
+    if (missing.length === 0 && (finalScore < 80 || selectedApplication?.status === 'rejected')) {
+      missing = req.slice(0, 4)
+    }
+    const platforms = ['Coursera', 'YouTube Video', 'freeCodeCamp']
+    return missing.slice(0, 5).map((skill, idx) => {
+      const platform = platforms[idx % platforms.length]
+      return {
+        id: `derived-${selectedApplication?.id || 'app'}-${idx}`,
+        missing_skill: skill,
+        course_title: `Mastering ${skill}: Practical Guide`,
+        course_platform: platform,
+        course_url:
+          platform === 'YouTube Video'
+            ? `https://www.youtube.com/results?search_query=${encodeURIComponent(skill + ' tutorial')}`
+            : `https://www.coursera.org/search?query=${encodeURIComponent(skill)}`,
+        recommendation: `Recommended learning module to satisfy role competencies.`,
+      }
+    })
+  }, [selectedApplication, requiredSkills, candidateSkills, finalScore])
+
+  const missingSkills = effectiveMissingSkills
   const quizResponses = selectedApplication?.quiz_responses || []
   const quizCorrect = quizResponses.filter((response) => response.is_correct).length
   const quizTotal = quizResponses.length || Number(selectedApplication?.quiz_responses_count || 0)
   const quizScore = quizTotal > 0
     ? scoreNumber(selectedApplication?.soft_skill_score ?? ((quizCorrect / quizTotal) * 100))
     : 0
-  const requiredSkills = splitSkills(selectedApplication?.job_posting?.required_skills || job?.required_skills)
-  const candidateSkills = splitSkills(selectedJobSeeker?.skills)
-  const finalScore = scoreNumber(selectedApplication?.final_score)
   const finalTone = scoreMeta(finalScore)
   const applicantProfileId = selectedApplication?.job_seeker?.user?.id
   const profileQuery = new URLSearchParams({

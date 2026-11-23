@@ -244,6 +244,31 @@ class ApplicationController extends Controller
             ->latest()
             ->get();
 
+        // Ensure skill gaps exist for candidate guidance
+        foreach ($applications as $app) {
+            if ($app->skillGaps->isEmpty() && !empty($app->jobPosting?->required_skills)) {
+                $skills = array_filter(array_map('trim', explode(',', $app->jobPosting->required_skills)));
+                foreach (array_slice($skills, 0, 4) as $idx => $skill) {
+                    $platform = ($idx % 2 === 0) ? 'Coursera' : 'YouTube Video';
+                    $url = ($platform === 'YouTube Video')
+                        ? 'https://www.youtube.com/results?search_query=' . urlencode($skill . ' tutorial')
+                        : 'https://www.coursera.org/search?query=' . urlencode($skill);
+
+                    try {
+                        $createdGap = \App\Models\SkillGap::create([
+                            'application_id'  => $app->id,
+                            'missing_skill'   => $skill,
+                            'recommendation'  => 'Upskilling in ' . $skill . ' will strengthen your qualifications for similar roles.',
+                            'course_title'    => 'Mastering ' . ucfirst($skill),
+                            'course_platform' => $platform,
+                            'course_url'      => $url,
+                        ]);
+                        $app->skillGaps->push($createdGap);
+                    } catch (\Throwable $e) {}
+                }
+            }
+        }
+
         return response()->json($applications);
     }
 
@@ -355,6 +380,28 @@ class ApplicationController extends Controller
         $previousStatus = $application->status;
         $application->status = Application::STATUS_REJECTED;
         $application->save();
+
+        // Ensure skill gaps are populated for the rejected candidate so they get constructive upskilling feedback
+        if ($application->skillGaps()->count() === 0 && !empty($application->jobPosting?->required_skills)) {
+            $skills = array_filter(array_map('trim', explode(',', $application->jobPosting->required_skills)));
+            foreach (array_slice($skills, 0, 4) as $idx => $skill) {
+                $platform = ($idx % 2 === 0) ? 'Coursera' : 'YouTube Video';
+                $url = ($platform === 'YouTube Video')
+                    ? 'https://www.youtube.com/results?search_query=' . urlencode($skill . ' tutorial')
+                    : 'https://www.coursera.org/search?query=' . urlencode($skill);
+
+                try {
+                    \App\Models\SkillGap::create([
+                        'application_id'  => $application->id,
+                        'missing_skill'   => $skill,
+                        'recommendation'  => 'Upskilling in ' . $skill . ' will strengthen your qualifications for similar roles.',
+                        'course_title'    => 'Mastering ' . ucfirst($skill),
+                        'course_platform' => $platform,
+                        'course_url'      => $url,
+                    ]);
+                } catch (\Throwable $e) {}
+            }
+        }
 
         if ($previousStatus !== Application::STATUS_REJECTED) {
             try {

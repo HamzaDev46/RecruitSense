@@ -225,6 +225,49 @@ const TimelineStep = ({ active, done, label, detail, icon: Icon }) => (
   </div>
 )
 
+const getEffectiveSkillGaps = (app, job) => {
+  if (Array.isArray(app?.skill_gaps) && app.skill_gaps.length > 0) {
+    return app.skill_gaps
+  }
+  const rawSkills = job?.required_skills || ''
+  const requiredList = rawSkills.split(',').map(s => s.trim()).filter(Boolean)
+  if (requiredList.length === 0) return []
+
+  const candidateSkills = (app?.job_seeker?.skills || '')
+    .toLowerCase()
+    .split(',')
+    .map(s => s.trim())
+    .filter(Boolean)
+
+  let missing = requiredList.filter(req => !candidateSkills.some(cs => cs.includes(req.toLowerCase()) || req.toLowerCase().includes(cs)))
+  if (missing.length === 0) {
+    missing = requiredList.slice(0, 4)
+  }
+
+  const platforms = ['Coursera', 'YouTube Video', 'freeCodeCamp']
+
+  return missing.slice(0, 6).map((skill, idx) => {
+    const platform = platforms[idx % platforms.length]
+    let url = ''
+    if (platform === 'YouTube Video') {
+      url = `https://www.youtube.com/results?search_query=${encodeURIComponent(skill + ' full tutorial course')}`
+    } else if (platform === 'freeCodeCamp') {
+      url = `https://www.freecodecamp.org/news/search/?query=${encodeURIComponent(skill)}`
+    } else {
+      url = `https://www.coursera.org/search?query=${encodeURIComponent(skill + ' specialization')}`
+    }
+
+    return {
+      id: `fallback-${app?.id || 'app'}-${idx}`,
+      missing_skill: skill,
+      course_title: `Mastering ${skill}: Practical Hands-on Guide`,
+      course_platform: platform,
+      course_url: url,
+      recommendation: `Targeted learning path to satisfy ${job?.title || 'job'} requirements and strengthen your resume.`,
+    }
+  })
+}
+
 const MyApplications = () => {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
@@ -689,7 +732,7 @@ const MyApplications = () => {
               const StatusIcon = status.icon
               const isExpanded = expanded === app.id
               const finalScore = numberValue(app.final_score)
-              const skillGaps = app.skill_gaps || []
+              const skillGaps = getEffectiveSkillGaps(app, job)
               const quizSubmitted = numberValue(app.quiz_responses_count) > 0 ||
                 (app.soft_skill_score !== null && app.soft_skill_score !== undefined)
               const showOfferDetails = ['offered', 'hired'].includes(app.status)
@@ -914,6 +957,39 @@ const MyApplications = () => {
                       )}
 
                       <div className="mt-5 pt-5 border-t border-gray-100">
+                        {app.status === 'rejected' && (
+                          <div className="mb-4 rounded-xl border border-rose-200 bg-rose-50/70 p-4">
+                            <div className="flex items-start gap-3">
+                              <AlertTriangle className="w-5 h-5 text-rose-600 mt-0.5 shrink-0" />
+                              <div className="flex-1 min-w-0">
+                                <h4 className="text-sm font-bold text-rose-900">Application Decision: Not Selected (Match Score: {finalScore}%)</h4>
+                                <p className="text-xs text-rose-700 mt-1 leading-relaxed">
+                                  The hiring team evaluated this application. While you were not selected for this opening, bridging the skill gaps below will significantly boost your qualifications for future opportunities.
+                                </p>
+                                {app.company_notes && (
+                                  <p className="text-xs font-semibold text-rose-800 mt-2 bg-white/80 border border-rose-200 rounded-lg p-2.5">
+                                    <span className="font-bold text-rose-950">Company Feedback:</span> {app.company_notes}
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        {app.status !== 'rejected' && finalScore > 0 && finalScore < 75 && (
+                          <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5">
+                            <div className="flex items-start gap-2.5">
+                              <AlertTriangle className="w-4 h-4 text-amber-600 mt-0.5 shrink-0" />
+                              <div>
+                                <h4 className="text-xs font-bold text-amber-900">Skill Gap Alert (Match Score: {finalScore}%)</h4>
+                                <p className="text-[11px] text-amber-700 mt-0.5 leading-relaxed">
+                                  Your resume partially matches the required competencies. We recommend taking the curated courses below to strengthen your candidacy.
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
                         <div className="flex items-center justify-between gap-2 mb-3">
                           <h4 className="text-sm font-bold text-gray-900 flex items-center gap-2">
                             <GraduationCap className="w-4 h-4 text-indigo-600" />
