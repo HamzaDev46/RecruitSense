@@ -192,6 +192,12 @@ class JobPostingController extends Controller
             'salary_currency' => ['nullable', 'string', 'max:10'],
             'application_deadline' => ['nullable', 'date', 'after_or_equal:today'],
             'status' => [$updating ? 'sometimes' : 'nullable', Rule::in(JobPosting::STATUSES)],
+            'min_education' => ['nullable', 'string', 'in:none,matric,intermediate,bachelor,master,phd'],
+            'weight_skills' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'weight_education' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'weight_experience' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'weight_quiz' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'strict_education' => ['nullable', 'boolean'],
         ];
     }
 
@@ -225,6 +231,7 @@ class JobPostingController extends Controller
             'experience_level',
             'location',
             'status',
+            'min_education',
         ];
 
         foreach ($stringFields as $field) {
@@ -236,12 +243,16 @@ class JobPostingController extends Controller
             }
         }
 
-        foreach (['salary_min', 'salary_max'] as $field) {
+        foreach (['salary_min', 'salary_max', 'weight_skills', 'weight_education', 'weight_experience', 'weight_quiz'] as $field) {
             if (array_key_exists($field, $validated)) {
                 $payload[$field] = $validated[$field] === null || $validated[$field] === ''
                     ? null
                     : (int) $validated[$field];
             }
+        }
+
+        if (array_key_exists('strict_education', $validated)) {
+            $payload['strict_education'] = (bool) $validated['strict_education'];
         }
 
         if (array_key_exists('salary_currency', $validated)) {

@@ -11,7 +11,7 @@ class QuizQuestion extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['company_id', 'category', 'question_text', 'options', 'correct_answer'];
+    protected $fillable = ['company_id', 'job_id', 'category', 'question_text', 'options', 'correct_answer'];
 
     protected function casts(): array
     {
@@ -23,6 +23,11 @@ class QuizQuestion extends Model
     public function company(): BelongsTo
     {
         return $this->belongsTo(Company::class);
+    }
+
+    public function jobPosting(): BelongsTo
+    {
+        return $this->belongsTo(JobPosting::class, 'job_id');
     }
 
     public function responses(): HasMany

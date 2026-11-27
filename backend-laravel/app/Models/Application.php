@@ -68,6 +68,8 @@ class Application extends Model
         'company_rating', 'interview_feedback', 'interview_rating',
         'interview_completed_at', 'offer_title', 'offer_compensation',
         'offer_start_date', 'offer_notes', 'offer_sent_at', 'hired_at',
+        'education_score', 'experience_score', 'candidate_education_level',
+        'education_match_status', 'assigned_quiz_question_ids',
     ];
 
     protected $casts = [
@@ -79,6 +81,9 @@ class Application extends Model
         'hired_at' => 'datetime',
         'company_rating' => 'integer',
         'interview_rating' => 'integer',
+        'education_score' => 'float',
+        'experience_score' => 'float',
+        'assigned_quiz_question_ids' => 'array',
     ];
 
     public function jobSeeker(): BelongsTo

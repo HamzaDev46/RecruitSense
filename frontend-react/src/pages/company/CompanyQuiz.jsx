@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   Brain,
+  Briefcase,
   CheckCircle2,
   Edit3,
   Eye,
@@ -18,6 +19,7 @@ import PageContentLoader from '../../components/common/PageContentLoader'
 import api from '../../services/api'
 
 const emptyForm = {
+  job_id: '',
   category: 'Communication',
   question_text: '',
   options: ['', '', '', ''],
@@ -48,6 +50,8 @@ const formatDate = (value) => {
 
 const CompanyQuiz = () => {
   const [questions, setQuestions] = useState([])
+  const [jobs, setJobs] = useState([])
+  const [jobFilter, setJobFilter] = useState('all')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [generating, setGenerating] = useState(false)
@@ -57,6 +61,7 @@ const CompanyQuiz = () => {
   const [generator, setGenerator] = useState({
     category: 'Communication',
     count: 5,
+    job_id: '',
   })
   const [editingQuestion, setEditingQuestion] = useState(null)
   const [deleteQuestion, setDeleteQuestion] = useState(null)
@@ -66,16 +71,22 @@ const CompanyQuiz = () => {
   useEffect(() => {
     let active = true
 
-    api.get('/my-quiz-questions')
-      .then((res) => {
-        if (active) setQuestions(res.data || [])
-      })
-      .catch((err) => {
-        if (active) toast.error(err.response?.data?.message || 'Failed to load quiz questions')
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
+    Promise.allSettled([
+      api.get('/my-quiz-questions'),
+      api.get('/my-jobs'),
+    ]).then(([quizRes, jobsRes]) => {
+      if (!active) return
+      if (quizRes.status === 'fulfilled') {
+        setQuestions(quizRes.value?.data || [])
+      } else {
+        toast.error('Failed to load quiz questions')
+      }
+      if (jobsRes.status === 'fulfilled') {
+        setJobs(jobsRes.value?.data || [])
+      }
+    }).finally(() => {
+      if (active) setLoading(false)
+    })
 
     return () => {
       active = false
@@ -94,15 +105,18 @@ const CompanyQuiz = () => {
 
     return questions.filter((question) => {
       const matchesCategory = categoryFilter === 'all' || question.category === categoryFilter
+      const matchesJob = jobFilter === 'all' ||
+        (jobFilter === 'general' ? !question.job_id : String(question.job_id) === String(jobFilter))
       const matchesSearch = !query || [
         question.category,
         question.question_text,
+        question.job_posting?.title,
         ...(Array.isArray(question.options) ? question.options : []),
       ].some((value) => String(value || '').toLowerCase().includes(query))
 
-      return matchesCategory && matchesSearch
+      return matchesCategory && matchesJob && matchesSearch
     })
-  }, [categoryFilter, questions, search])
+  }, [categoryFilter, jobFilter, questions, search])
 
   const stats = useMemo(() => {
     const categoryCount = new Set(questions.map((question) => question.category).filter(Boolean)).size
@@ -125,6 +139,7 @@ const CompanyQuiz = () => {
     const options = Array.isArray(question.options) ? question.options : []
     setEditingQuestion(question)
     setForm({
+      job_id: question.job_id ? String(question.job_id) : '',
       category: question.category || 'Communication',
       question_text: question.question_text || '',
       options: [...options, '', '', '', ''].slice(0, Math.max(4, options.length)),
@@ -184,6 +199,7 @@ const CompanyQuiz = () => {
     event.preventDefault()
     const options = cleanOptions(form.options)
     const payload = {
+      job_id: form.job_id ? Number(form.job_id) : null,
       category: form.category.trim(),
       question_text: form.question_text.trim(),
       options,
@@ -232,7 +248,12 @@ const CompanyQuiz = () => {
   const generateQuestions = async () => {
     setGenerating(true)
     try {
-      const res = await api.post('/quiz-questions/generate', generator)
+      const payload = {
+        category: generator.category,
+        count: generator.count,
+        job_id: generator.job_id ? Number(generator.job_id) : null,
+      }
+      const res = await api.post('/quiz-questions/generate', payload)
       const generatedQuestions = res.data.questions || []
 
       setQuestions((current) => {
@@ -320,12 +341,25 @@ const CompanyQuiz = () => {
                 <p className="text-sm text-gray-500 mt-1">Create a ready MCQ batch for one category.</p>
               </div>
             </div>
-            <div className="grid sm:grid-cols-[minmax(180px,1fr)_120px_auto] gap-2 xl:w-[620px]">
+            <div className="grid sm:grid-cols-[minmax(160px,1.2fr)_minmax(140px,1fr)_90px_auto] gap-2 xl:w-[740px]">
+              <select
+                name="job_id"
+                value={generator.job_id}
+                onChange={handleGeneratorChange}
+                className="h-11 rounded-xl border border-gray-200 bg-white px-3 text-sm font-semibold text-gray-700 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
+              >
+                <option value="">🏢 General (All Jobs)</option>
+                {jobs.map((job) => (
+                  <option key={job.id} value={job.id}>
+                    💼 {job.title}
+                  </option>
+                ))}
+              </select>
               <select
                 name="category"
                 value={generator.category}
                 onChange={handleGeneratorChange}
-                className="h-11 rounded-xl border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-700 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
+                className="h-11 rounded-xl border border-gray-200 bg-white px-3 text-sm font-semibold text-gray-700 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
               >
                 {formCategories.map((category) => (
                   <option key={category} value={category}>
@@ -337,11 +371,11 @@ const CompanyQuiz = () => {
                 name="count"
                 value={generator.count}
                 onChange={handleGeneratorChange}
-                className="h-11 rounded-xl border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-700 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
+                className="h-11 rounded-xl border border-gray-200 bg-white px-3 text-sm font-semibold text-gray-700 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
               >
-                <option value={3}>3</option>
-                <option value={5}>5</option>
-                <option value={10}>10</option>
+                <option value={3}>3 MCQs</option>
+                <option value={5}>5 MCQs</option>
+                <option value={10}>10 MCQs</option>
               </select>
               <button
                 type="button"
@@ -380,6 +414,24 @@ const CompanyQuiz = () => {
             </div>
 
             <form onSubmit={handleSubmit} className="space-y-4">
+              <div>
+                <label className="text-sm font-semibold text-gray-700 mb-1.5 block">Target Job Vacancy</label>
+                <select
+                  name="job_id"
+                  value={form.job_id}
+                  onChange={handleFieldChange}
+                  className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 font-medium"
+                >
+                  <option value="">🏢 General Bank (Shared across all jobs)</option>
+                  {jobs.map((job) => (
+                    <option key={job.id} value={job.id}>
+                      💼 {job.title}
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[11px] text-gray-400 mt-1">Assign to a specific job vacancy or keep in general pool.</p>
+              </div>
+
               <div>
                 <label className="text-sm font-semibold text-gray-700 mb-1.5 block">Category</label>
                 <select
@@ -475,7 +527,7 @@ const CompanyQuiz = () => {
 
           <section className="xl:col-span-3 bg-white rounded-2xl border border-gray-100 overflow-hidden">
             <div className="p-4 sm:p-5 border-b border-gray-100">
-              <div className="flex flex-col lg:flex-row gap-3">
+              <div className="flex flex-col sm:flex-row gap-3">
                 <div className="relative flex-1">
                   <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
                   <input
@@ -485,6 +537,19 @@ const CompanyQuiz = () => {
                     className="w-full rounded-xl border border-gray-200 pl-12 pr-4 py-3 text-sm outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
                   />
                 </div>
+                <select
+                  value={jobFilter}
+                  onChange={(event) => setJobFilter(event.target.value)}
+                  className="h-12 rounded-xl border border-gray-200 bg-white px-3 text-sm font-semibold text-gray-700 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
+                >
+                  <option value="all">All Jobs & General</option>
+                  <option value="general">🏢 General Bank Only</option>
+                  {jobs.map((job) => (
+                    <option key={job.id} value={job.id}>
+                      💼 {job.title}
+                    </option>
+                  ))}
+                </select>
                 <select
                   value={categoryFilter}
                   onChange={(event) => setCategoryFilter(event.target.value)}
@@ -518,6 +583,16 @@ const CompanyQuiz = () => {
                     <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2 mb-2">
+                          {question.job_posting ? (
+                            <span className="px-3 py-1 rounded-full bg-purple-50 text-purple-700 border border-purple-100 text-xs font-semibold flex items-center gap-1">
+                              <Briefcase className="w-3 h-3" />
+                              {question.job_posting.title}
+                            </span>
+                          ) : (
+                            <span className="px-3 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold">
+                              🏢 General Bank
+                            </span>
+                          )}
                           <span className="px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100 text-xs font-semibold">
                             {question.category || 'General'}
                           </span>

@@ -209,13 +209,12 @@ const ScoreBar = ({ label, value, weight }) => {
 
 const TimelineStep = ({ active, done, label, detail, icon: Icon }) => (
   <div className="flex gap-3">
-    <div className={`w-8 h-8 rounded-full border flex items-center justify-center flex-shrink-0 ${
-      done
-        ? 'bg-emerald-50 border-emerald-200 text-emerald-600'
-        : active
-          ? 'bg-indigo-50 border-indigo-200 text-indigo-600'
-          : 'bg-gray-50 border-gray-200 text-gray-400'
-    }`}>
+    <div className={`w-8 h-8 rounded-full border flex items-center justify-center flex-shrink-0 ${done
+      ? 'bg-emerald-50 border-emerald-200 text-emerald-600'
+      : active
+        ? 'bg-indigo-50 border-indigo-200 text-indigo-600'
+        : 'bg-gray-50 border-gray-200 text-gray-400'
+      }`}>
       <Icon className="w-4 h-4" />
     </div>
     <div>
@@ -226,12 +225,19 @@ const TimelineStep = ({ active, done, label, detail, icon: Icon }) => (
 )
 
 const getEffectiveSkillGaps = (app, job) => {
-  if (Array.isArray(app?.skill_gaps) && app.skill_gaps.length > 0) {
-    return app.skill_gaps
+  const existingGaps = (Array.isArray(app?.skill_gaps) && app.skill_gaps.length > 0)
+    ? app.skill_gaps
+    : (Array.isArray(app?.skillGaps) && app.skillGaps.length > 0 ? app.skillGaps : null)
+
+  if (existingGaps) {
+    return existingGaps
   }
+
   const rawSkills = job?.required_skills || ''
-  const requiredList = rawSkills.split(',').map(s => s.trim()).filter(Boolean)
-  if (requiredList.length === 0) return []
+  let requiredList = rawSkills.split(',').map(s => s.trim()).filter(Boolean)
+  if (requiredList.length === 0) {
+    requiredList = ['Role-Specific Competencies', 'Technical Communication', 'Problem Solving', 'Workflow Organization']
+  }
 
   const candidateSkills = (app?.job_seeker?.skills || '')
     .toLowerCase()
@@ -428,7 +434,14 @@ const MyApplications = () => {
     })
 
     try {
-      const res = await api.get(`/companies/${companyId}/quiz-questions`)
+      // Fetch role-tailored and randomized questions for this specific application session
+      let res
+      try {
+        res = await api.get(`/applications/${application.id}/quiz-questions`)
+      } catch (err) {
+        res = await api.get(`/companies/${companyId}/quiz-questions`)
+      }
+
       setQuizModal((current) => ({
         ...current,
         questions: res.data || [],
@@ -682,11 +695,10 @@ const MyApplications = () => {
                 <button
                   key={filter.key}
                   onClick={() => setActiveFilter(filter.key)}
-                  className={`px-4 py-2 rounded-full text-sm font-semibold border ${
-                    activeFilter === filter.key
-                      ? 'bg-indigo-600 border-indigo-600 text-white'
-                      : 'border-gray-200 text-gray-600 hover:border-indigo-200 hover:text-indigo-600'
-                  }`}
+                  className={`px-4 py-2 rounded-full text-sm font-semibold border ${activeFilter === filter.key
+                    ? 'bg-indigo-600 border-indigo-600 text-white'
+                    : 'border-gray-200 text-gray-600 hover:border-indigo-200 hover:text-indigo-600'
+                    }`}
                 >
                   {filter.label}
                 </button>
@@ -744,11 +756,10 @@ const MyApplications = () => {
                   initial={{ opacity: 0, y: 18 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: index * 0.04 }}
-                  className={`bg-white rounded-xl border hover:border-indigo-100 hover:shadow-sm transition-all overflow-hidden ${
-                    highlightedApplicationId === app.id
-                      ? 'border-indigo-300 ring-2 ring-indigo-500 ring-offset-4 ring-offset-[#f3f2ef]'
-                      : 'border-gray-100'
-                  }`}
+                  className={`bg-white rounded-xl border hover:border-indigo-100 hover:shadow-sm transition-all overflow-hidden ${highlightedApplicationId === app.id
+                    ? 'border-indigo-300 ring-2 ring-indigo-500 ring-offset-4 ring-offset-[#f3f2ef]'
+                    : 'border-gray-100'
+                    }`}
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center gap-4 p-4 sm:p-5">
                     <CompanyLogo company={company} size="md" />
@@ -789,14 +800,48 @@ const MyApplications = () => {
                     >
                       <div className="pt-5 grid lg:grid-cols-[1fr_1fr] gap-6">
                         <div>
-                          <h4 className="text-sm font-bold text-gray-900 mb-4 flex items-center gap-2">
+                          <h4 className="text-sm font-bold text-gray-900 mb-3 flex items-center gap-2">
                             <TrendingUp className="w-4 h-4 text-indigo-500" />
-                            Score Breakdown
+                            ATS Scoring Rubric Breakdown
                           </h4>
-                          <div className="space-y-3">
-                            <ScoreBar label="Resume Similarity" weight="50%" value={app.similarity_score} />
-                            <ScoreBar label="Skill Match" weight="30%" value={app.skill_gap_score} />
-                            <ScoreBar label="Soft Skills Quiz" weight="20%" value={app.soft_skill_score} />
+                          <div className="space-y-2.5">
+                            <ScoreBar label="Skills Match" weight={`${job?.weight_skills ?? 35}%`} value={app.skill_gap_score || app.similarity_score} />
+                            <ScoreBar
+                              label="Education Requirement"
+                              weight={`${job?.weight_education ?? 25}%`}
+                              value={app.education_score !== null && app.education_score !== undefined ? app.education_score : (app.education_match_status === 'below_minimum' ? 10 : 100)}
+                            />
+                            <ScoreBar
+                              label="Experience Level"
+                              weight={`${job?.weight_experience ?? 20}%`}
+                              value={app.experience_score !== null && app.experience_score !== undefined ? app.experience_score : 100}
+                            />
+                            <ScoreBar label="Soft Skills Assessment" weight={`${job?.weight_quiz ?? 20}%`} value={app.soft_skill_score} />
+                          </div>
+
+                          <div className="mt-3 p-2.5 rounded-xl border text-xs flex items-center gap-2 font-medium bg-slate-50 border-slate-200">
+                            {app.education_match_status === 'below_minimum' ? (
+                              <>
+                                <span className="w-2 h-2 rounded-full bg-red-500 flex-shrink-0" />
+                                <span className="text-red-700 font-semibold">
+                                  ⚠ Education Below Requirement: Role requires {job?.min_education ? job.min_education.toUpperCase() : 'BS Degree'}. ATS rubric penalty applied.
+                                </span>
+                              </>
+                            ) : app.education_match_status === 'exceeded' ? (
+                              <>
+                                <span className="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0" />
+                                <span className="text-emerald-700 font-semibold">
+                                  ✓ Academic Qualification Exceeded (Master / PhD credential advantage)
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <span className="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0" />
+                                <span className="text-emerald-700 font-semibold">
+                                  ✓ Academic Qualification Met ({job?.min_education ? job.min_education.toUpperCase() : 'BS Degree'})
+                                </span>
+                              </>
+                            )}
                           </div>
 
                           <div className="mt-4 pt-4 border-t border-gray-100 flex items-center justify-between">
@@ -1084,6 +1129,13 @@ const MyApplications = () => {
                               })}
                             </div>
                           </div>
+                        ) : app.status === 'rejected' ? (
+                          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                            <p className="text-sm text-slate-700 font-semibold flex items-center gap-2">
+                              <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" />
+                              This application was reviewed against role requirements. We suggest exploring recommended training paths or roles that closely align with your profile.
+                            </p>
+                          </div>
                         ) : (
                           <div className="bg-emerald-50 border border-emerald-100 rounded-xl p-3">
                             <p className="text-sm text-emerald-700 font-semibold flex items-center gap-2">
@@ -1097,41 +1149,41 @@ const MyApplications = () => {
                       <div className="mt-4 pt-4 border-t border-gray-100 flex flex-wrap lg:justify-end gap-2">
                         {app.status === 'withdrawn' ? (
                           <div className="px-4 py-2.5 rounded-full bg-gray-50 border border-gray-200 text-gray-600 text-sm font-semibold flex items-center justify-center gap-2">
-                              <Undo2 className="w-4 h-4" />
-                              Withdrawn
-                            </div>
-                          ) : quizSubmitted ? (
-                            <div className="px-4 py-2.5 rounded-full bg-emerald-50 border border-emerald-100 text-emerald-700 text-sm font-semibold flex items-center justify-center gap-2">
-                              <CheckCircle className="w-4 h-4" />
-                              Quiz {numberValue(app.soft_skill_score)}%
-                            </div>
-                          ) : !['rejected', 'withdrawn', 'hired'].includes(app.status) ? (
-                            <button
-                              onClick={() => openQuiz(app)}
-                              className="px-5 py-2.5 rounded-full bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 flex items-center justify-center gap-2"
-                            >
-                              <Brain className="w-4 h-4" />
-                              Take soft skills quiz
-                            </button>
-                          ) : null}
-
-                          {app.status === 'pending' && (
-                            <button
-                              onClick={() => openWithdraw(app)}
-                              className="px-5 py-2.5 rounded-full border border-red-200 text-red-600 text-sm font-semibold hover:bg-red-50 flex items-center justify-center gap-2"
-                            >
-                              <XCircle className="w-4 h-4" />
-                              Withdraw application
-                            </button>
-                          )}
-
+                            <Undo2 className="w-4 h-4" />
+                            Withdrawn
+                          </div>
+                        ) : quizSubmitted ? (
+                          <div className="px-4 py-2.5 rounded-full bg-emerald-50 border border-emerald-100 text-emerald-700 text-sm font-semibold flex items-center justify-center gap-2">
+                            <CheckCircle className="w-4 h-4" />
+                            Quiz {numberValue(app.soft_skill_score)}%
+                          </div>
+                        ) : !['rejected', 'withdrawn', 'hired'].includes(app.status) ? (
                           <button
-                            onClick={() => navigate(`/jobs/${job?.id}`)}
-                            className="px-5 py-2.5 rounded-full border border-gray-200 text-gray-700 text-sm font-semibold hover:bg-gray-50"
+                            onClick={() => openQuiz(app)}
+                            className="px-5 py-2.5 rounded-full bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 flex items-center justify-center gap-2"
                           >
-                            View job details
+                            <Brain className="w-4 h-4" />
+                            Take soft skills quiz
                           </button>
-                        </div>
+                        ) : null}
+
+                        {app.status === 'pending' && (
+                          <button
+                            onClick={() => openWithdraw(app)}
+                            className="px-5 py-2.5 rounded-full border border-red-200 text-red-600 text-sm font-semibold hover:bg-red-50 flex items-center justify-center gap-2"
+                          >
+                            <XCircle className="w-4 h-4" />
+                            Withdraw application
+                          </button>
+                        )}
+
+                        <button
+                          onClick={() => navigate(`/jobs/${job?.id}`)}
+                          className="px-5 py-2.5 rounded-full border border-gray-200 text-gray-700 text-sm font-semibold hover:bg-gray-50"
+                        >
+                          View job details
+                        </button>
+                      </div>
                     </motion.div>
                   )}
                 </motion.div>
@@ -1206,11 +1258,10 @@ const MyApplications = () => {
                             <button
                               key={optionLabel}
                               onClick={() => selectAnswer(question.id, optionLabel)}
-                              className={`text-left px-3 py-2.5 rounded-lg border text-sm font-semibold transition-colors ${
-                                selected
-                                  ? 'bg-indigo-600 border-indigo-600 text-white'
-                                  : 'bg-white border-gray-200 text-gray-700 hover:border-indigo-200 hover:text-indigo-700'
-                              }`}
+                              className={`text-left px-3 py-2.5 rounded-lg border text-sm font-semibold transition-colors ${selected
+                                ? 'bg-indigo-600 border-indigo-600 text-white'
+                                : 'bg-white border-gray-200 text-gray-700 hover:border-indigo-200 hover:text-indigo-700'
+                                }`}
                             >
                               {optionLabel}
                             </button>
@@ -1292,11 +1343,10 @@ const MyApplications = () => {
                       type="button"
                       onClick={() => setWithdrawModal((current) => ({ ...current, reason }))}
                       disabled={withdrawModal.loading}
-                      className={`px-3 py-1.5 rounded-full border text-xs font-semibold transition-colors ${
-                        withdrawModal.reason === reason
-                          ? 'bg-red-50 border-red-200 text-red-600'
-                          : 'border-gray-200 text-gray-600 hover:border-red-200 hover:text-red-600'
-                      } disabled:opacity-60`}
+                      className={`px-3 py-1.5 rounded-full border text-xs font-semibold transition-colors ${withdrawModal.reason === reason
+                        ? 'bg-red-50 border-red-200 text-red-600'
+                        : 'border-gray-200 text-gray-600 hover:border-red-200 hover:text-red-600'
+                        } disabled:opacity-60`}
                     >
                       {reason}
                     </button>

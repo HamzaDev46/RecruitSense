@@ -1,5 +1,6 @@
 import json
 import os
+import random
 import requests
 from dotenv import load_dotenv
 
@@ -13,6 +14,32 @@ except ImportError:
 GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
 OLLAMA_CHAT_URL = os.getenv("OLLAMA_CHAT_URL", "http://127.0.0.1:11434/api/chat")
 CHAT_MODEL = os.getenv("CHAT_MODEL", "llama3.2:3b")
+
+
+def _get_role_instructions(job_title: str) -> str:
+    title = (job_title or "").lower()
+    if any(k in title for k in ["lab", "assistant", "technician", "equipment", "hardware", "multimedia"]):
+        return (
+            "SPECIFIC ROLE EMPHASIS (Laboratory / Technical Assistant):\n"
+            "- Test adherence to safety standards, equipment calibration, chemical or hardware hazard prevention.\n"
+            "- Test meticulous logging, protocol compliance, cleanliness, and reporting anomalies to senior supervisors.\n"
+            "- Present realistic lab maintenance and hands-on diagnostic scenarios."
+        )
+    elif any(k in title for k in ["manager", "lead", "director", "head", "supervisor", "executive"]):
+        return (
+            "SPECIFIC ROLE EMPHASIS (Management & Team Leadership):\n"
+            "- Test strategic delegation, resolving disputes between team members, and de-escalating workplace tension.\n"
+            "- Test managing conflicting stakeholder expectations, balancing deadlines against burn-out, and constructive coaching.\n"
+            "- Present realistic operational management and personnel leadership dilemmas."
+        )
+    elif any(k in title for k in ["developer", "engineer", "software", "programmer", "it ", "full stack", "backend", "frontend", "devops", "cloud", "data"]):
+        return (
+            "SPECIFIC ROLE EMPHASIS (Software Engineering & IT Development):\n"
+            "- Test handling critical production bugs, resolving code review disagreements, and technical debt tradeoffs.\n"
+            "- Test cross-functional communication with product managers regarding scope vs code quality, and incident post-mortems.\n"
+            "- Present realistic software architecture, testing, and agile team decision dilemmas."
+        )
+    return "SPECIFIC ROLE EMPHASIS: High-fidelity situational judgment, workplace communication, and practical problem-solving tailored to this specific job title."
 
 
 def _clean_question(raw_question, fallback_category):
@@ -46,18 +73,24 @@ def generate_quiz_groq(category: str, count: int = 5, job_title: str = '', requi
         return {"error": "GROQ_API_KEY is not configured."}
 
     model = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile").strip()
+    role_instructions = _get_role_instructions(job_title)
+    variation_seed = random.randint(10000, 999999)
 
     prompt = f"""You are an expert recruiter and assessment creator for RecruitSense.
-Generate exactly {count} high-quality, professional multiple-choice questions for candidate screening.
-Category: {category}
+Generate exactly {count} distinct, high-quality multiple-choice questions for candidate screening.
+Assessment Category: {category}
 Job Title Context: {job_title or 'General Professional'}
 Required Skills Context: {required_skills or 'Workplace soft skills & technical acumen'}
+Randomization Token: {variation_seed}
+
+{role_instructions}
 
 Rules:
-1. Each question must test situational judgment, workplace behavior, or practical competence.
-2. Each question must have EXACTLY 4 distinct options.
-3. The "correct_answer" must exactly match one of the 4 options verbatim.
-4. Return ONLY valid JSON with this exact schema:
+1. Each question must present a unique practical scenario, situational judgment dilemma, or role-specific decision.
+2. Ensure questions vary significantly between different generation sessions for this role.
+3. Each question must have EXACTLY 4 distinct options.
+4. The "correct_answer" must exactly match one of the 4 options verbatim.
+5. Return ONLY valid JSON with this exact schema:
 
 {{
   "questions": [
@@ -90,8 +123,8 @@ Rules:
                     {"role": "user", "content": prompt}
                 ],
                 "response_format": {"type": "json_object"},
-                "temperature": 0.2,
-                "max_tokens": 1500
+                "temperature": 0.7,
+                "max_tokens": 1800
             },
             timeout=timeout
         )
@@ -131,10 +164,16 @@ def generate_quiz_ollama(category: str, count: int = 5, job_title: str = '', req
     Generates professional multiple-choice questions using local Ollama (Llama 3.2 3B).
     100% Free, Offline, and Zero API Cost.
     """
+    role_instructions = _get_role_instructions(job_title)
+    variation_seed = random.randint(10000, 999999)
+
     prompt = f"""You are an expert recruiter and assessment creator for RecruitSense.
-Generate exactly {count} professional multiple-choice questions for candidate screening in category: {category}.
+Generate exactly {count} distinct multiple-choice questions for candidate screening in category: {category}.
 Job Title: {job_title or 'General Role'}
 Required Skills: {required_skills or 'General Skills'}
+Seed: {variation_seed}
+
+{role_instructions}
 
 Rules:
 1. Each question must have EXACTLY 4 options.
@@ -165,7 +204,8 @@ Rules:
                 "model": CHAT_MODEL,
                 "messages": [{"role": "user", "content": prompt}],
                 "stream": False,
-                "format": "json"
+                "format": "json",
+                "options": {"temperature": 0.7}
             },
             timeout=timeout
         )
@@ -381,8 +421,173 @@ def _get_smart_fallback_quiz(category: str, count: int = 5) -> dict:
         ]
     }
 
+    role_title = (job_title or "").lower()
+
+    # Specialized Role Banks for 100% role fidelity fallback
+    if any(k in role_title for k in ["lab", "assistant", "technician", "equipment", "hardware", "multimedia"]):
+        lab_bank = [
+            {
+                "category": "Lab Safety & Protocols",
+                "question_text": "An automated testing apparatus begins producing an abnormal burning smell during operation. What is the correct protocol?",
+                "options": [
+                    "Immediately emergency-stop/power-down the unit, tag it out-of-service, and alert the laboratory supervisor",
+                    "Leave it running until the test cycle finishes to save data",
+                    "Pour water over the power supply unit",
+                    "Ignore it if no visible flame is present"
+                ],
+                "correct_answer": "Immediately emergency-stop/power-down the unit, tag it out-of-service, and alert the laboratory supervisor"
+            },
+            {
+                "category": "Laboratory Precision",
+                "question_text": "You notice that optical calibration values were not recorded during the morning shift checklist. What should you do?",
+                "options": [
+                    "Perform a fresh calibration procedure and document the findings before proceeding with new tests",
+                    "Guess yesterday's numbers and write them in the logbook",
+                    "Proceed with tests without calibrating to avoid falling behind schedule",
+                    "Blame the previous technician on the bulletin board"
+                ],
+                "correct_answer": "Perform a fresh calibration procedure and document the findings before proceeding with new tests"
+            },
+            {
+                "category": "Equipment Maintenance",
+                "question_text": "A student or researcher requests to borrow high-precision lab instruments without an authorized requisition form. What is your response?",
+                "options": [
+                    "Politely explain the inventory control policy and guide them on how to obtain formal approval first",
+                    "Hand over the equipment informally to be helpful",
+                    "Hide all equipment in a locked closet without explaining",
+                    "Demand a cash deposit on the spot"
+                ],
+                "correct_answer": "Politely explain the inventory control policy and guide them on how to obtain formal approval first"
+            },
+            {
+                "category": "Workplace Safety",
+                "question_text": "A minor chemical or solvent spill occurs near an electrical outlet in the testing room. What is the immediate priority?",
+                "options": [
+                    "Isolate electrical sources, notify individuals in the vicinity, and apply the appropriate spill absorption protocol",
+                    "Turn on fans to blow the solvent towards the doorway",
+                    "Cover the spill with dry paper towels and walk away",
+                    "Wait until end-of-shift cleanup crews arrive"
+                ],
+                "correct_answer": "Isolate electrical sources, notify individuals in the vicinity, and apply the appropriate spill absorption protocol"
+            },
+            {
+                "category": "Shift Handover",
+                "question_text": "How should an ongoing equipment diagnostic run be handed over to the incoming evening technician?",
+                "options": [
+                    "Provide a documented summary of active runs, known variances, and pending tasks during a verbal walk-through",
+                    "Leave immediately at the hour without speaking to anyone",
+                    "Write a vague note on a scrap paper and leave it under a keyboard",
+                    "Turn off all active runs regardless of experimental consequences"
+                ],
+                "correct_answer": "Provide a documented summary of active runs, known variances, and pending tasks during a verbal walk-through"
+            }
+        ]
+        random.shuffle(lab_bank)
+        return {"questions": lab_bank[:count], "source": "role_curated_bank (lab_assistant)"}
+
+    if any(k in role_title for k in ["manager", "lead", "director", "head", "supervisor", "executive"]):
+        manager_bank = [
+            {
+                "category": "Leadership & Strategy",
+                "question_text": "Two senior team members strongly disagree on an architectural approach, stalling sprint progress. How should a manager intervene?",
+                "options": [
+                    "Facilitate a structured discussion evaluating both proposals against core project deliverables, then make a timely decision",
+                    "Tell them to argue it out in private until one gives up",
+                    "Cancel the entire feature to eliminate the argument",
+                    "Pick the proposal of the employee with higher seniority without technical evaluation"
+                ],
+                "correct_answer": "Facilitate a structured discussion evaluating both proposals against core project deliverables, then make a timely decision"
+            },
+            {
+                "category": "Stakeholder Management",
+                "question_text": "A major corporate client requests three critical scope changes two weeks before go-live. What is the most effective managerial action?",
+                "options": [
+                    "Assess feasibility and tradeoffs with the team, and present phased rollout options to the client",
+                    "Promise all changes will be delivered on the original date without consulting engineering",
+                    "Flatly reject the client's email without offering alternatives",
+                    "Force the team to work 24-hour shifts without notice"
+                ],
+                "correct_answer": "Assess feasibility and tradeoffs with the team, and present phased rollout options to the client"
+            },
+            {
+                "category": "People Operations",
+                "question_text": "A previously reliable team member has missed deadlines for two consecutive weeks. How should a manager address this?",
+                "options": [
+                    "Schedule a confidential 1-on-1 check-in to identify underlying blockers and establish a collaborative support plan",
+                    "Publicly reprimand the team member in the daily standup",
+                    "Reassign all of their work to others without explaining why",
+                    "Wait indefinitely for the issue to resolve itself"
+                ],
+                "correct_answer": "Schedule a confidential 1-on-1 check-in to identify underlying blockers and establish a collaborative support plan"
+            },
+            {
+                "category": "Delegation",
+                "question_text": "What is the key principle for delegating high-impact projects to emerging team members?",
+                "options": [
+                    "Provide clear success criteria, necessary authority, and scheduled check-in milestones without micromanaging",
+                    "Inspect their work every 30 minutes to make sure they don't deviate from your personal style",
+                    "Assign the task without context and expect perfection immediately",
+                    "Retain all critical decision-making yourself so no mistakes can happen"
+                ],
+                "correct_answer": "Provide clear success criteria, necessary authority, and scheduled check-in milestones without micromanaging"
+            }
+        ]
+        random.shuffle(manager_bank)
+        return {"questions": manager_bank[:count], "source": "role_curated_bank (manager)"}
+
+    if any(k in role_title for k in ["developer", "engineer", "software", "programmer", "it ", "full stack", "backend", "frontend", "devops", "cloud"]):
+        dev_bank = [
+            {
+                "category": "Software Engineering",
+                "question_text": "A critical bug is discovered in production during high-traffic hours. What is the standard engineering response?",
+                "options": [
+                    "Roll back to the last known stable deployment immediately, verify recovery, and conduct root-cause investigation in staging",
+                    "Push untested hotfixes directly into the production master branch",
+                    "Turn off the database server without warning users",
+                    "Blame the QA team on public channels"
+                ],
+                "correct_answer": "Roll back to the last known stable deployment immediately, verify recovery, and conduct root-cause investigation in staging"
+            },
+            {
+                "category": "Code Quality & Reviews",
+                "question_text": "How should an engineer handle a code review where a colleague suggests substantial architectural refactoring?",
+                "options": [
+                    "Objectively evaluate the architectural benefits vs delivery timeline, discuss tradeoffs constructively, and reach consensus",
+                    "Close the pull request in anger and refuse to speak to the reviewer",
+                    "Merge the code immediately while ignoring all comments",
+                    "Escalate to the CTO immediately to overrule the reviewer"
+                ],
+                "correct_answer": "Objectively evaluate the architectural benefits vs delivery timeline, discuss tradeoffs constructively, and reach consensus"
+            },
+            {
+                "category": "Technical Debt",
+                "question_text": "When a tight deadline tempts the team to bypass automated testing and data validation, what should the engineer advocate?",
+                "options": [
+                    "Maintain essential core testing and validation, document any deferred non-critical debt, and schedule remediation",
+                    "Remove all tests permanently to speed up deployment",
+                    "Disable authentication checks to make API testing faster",
+                    "Ship code without compiling"
+                ],
+                "correct_answer": "Maintain essential core testing and validation, document any deferred non-critical debt, and schedule remediation"
+            },
+            {
+                "category": "System Design",
+                "question_text": "What is the primary rationale for decoupling microservices via asynchronous message queues?",
+                "options": [
+                    "To achieve fault isolation and buffer intermittent traffic surges without blocking client requests",
+                    "To make the codebase twice as large and complex",
+                    "To ensure that if one service fails, all other services immediately crash",
+                    "To avoid using database transactions completely"
+                ],
+                "correct_answer": "To achieve fault isolation and buffer intermittent traffic surges without blocking client requests"
+            }
+        ]
+        random.shuffle(dev_bank)
+        return {"questions": dev_bank[:count], "source": "role_curated_bank (it_developer)"}
+
     selected_category = category if category in bank else "Communication"
-    questions = bank[selected_category]
+    questions = list(bank[selected_category])
+    random.shuffle(questions)
     return {
         "questions": questions[:count],
         "source": "smart_curated_bank"
@@ -430,4 +635,4 @@ def generate_quiz_questions(category: str, count: int = 5, job_title: str = '', 
         return openai_res
 
     # 4. Zero-failure Smart Bank fallback
-    return _get_smart_fallback_quiz(category=category, count=count)
+    return _get_smart_fallback_quiz(category=category, count=count, job_title=job_title)

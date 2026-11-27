@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Edit3,
   EyeOff,
+  GraduationCap,
   Laptop,
   Layers,
   MapPin,
@@ -41,6 +42,12 @@ const emptyForm = {
   job_type: 'full_time',
   work_mode: 'onsite',
   experience_level: 'entry',
+  min_education: 'bachelor',
+  weight_skills: 35,
+  weight_education: 25,
+  weight_experience: 20,
+  weight_quiz: 20,
+  strict_education: true,
   location: '',
   salary_min: '',
   salary_max: '',
@@ -48,6 +55,15 @@ const emptyForm = {
   application_deadline: '',
   status: 'active',
 }
+
+const educationOptions = [
+  { key: 'none', label: 'No Minimum Requirement' },
+  { key: 'matric', label: 'Matriculation / 10th Grade' },
+  { key: 'intermediate', label: 'Intermediate / A-Level / FSc / ICS' },
+  { key: 'bachelor', label: 'Bachelor / BS / BSc (16 Years)' },
+  { key: 'master', label: 'Master / MS / MPhil (18 Years)' },
+  { key: 'phd', label: 'PhD / Doctorate' },
+]
 
 const jobTypeOptions = [
   { key: 'full_time', label: 'Full time' },
@@ -244,6 +260,12 @@ const CompanyJobs = () => {
       job_type: job.job_type || 'full_time',
       work_mode: job.work_mode || 'onsite',
       experience_level: job.experience_level || 'entry',
+      min_education: job.min_education || 'bachelor',
+      weight_skills: job.weight_skills !== undefined ? Number(job.weight_skills) : 35,
+      weight_education: job.weight_education !== undefined ? Number(job.weight_education) : 25,
+      weight_experience: job.weight_experience !== undefined ? Number(job.weight_experience) : 20,
+      weight_quiz: job.weight_quiz !== undefined ? Number(job.weight_quiz) : 20,
+      strict_education: job.strict_education !== undefined ? Boolean(job.strict_education) : true,
       location: job.location || '',
       salary_min: job.salary_min || '',
       salary_max: job.salary_max || '',
@@ -263,10 +285,21 @@ const CompanyJobs = () => {
   }
 
   const handleChange = (event) => {
+    const { name, value, type, checked } = event.target
     setForm((current) => ({
       ...current,
-      [event.target.name]: event.target.value,
+      [name]: type === 'checkbox' ? checked : value,
     }))
+  }
+
+  const applyRubricPreset = (preset) => {
+    if (preset === 'balanced') {
+      setForm((c) => ({ ...c, weight_skills: 35, weight_education: 25, weight_experience: 20, weight_quiz: 20, strict_education: true }))
+    } else if (preset === 'skills_first') {
+      setForm((c) => ({ ...c, weight_skills: 50, weight_education: 10, weight_experience: 25, weight_quiz: 15, strict_education: false }))
+    } else if (preset === 'academic_strict') {
+      setForm((c) => ({ ...c, weight_skills: 30, weight_education: 40, weight_experience: 20, weight_quiz: 10, strict_education: true }))
+    }
   }
 
   const handleSubmit = async (event) => {
@@ -278,12 +311,24 @@ const CompanyJobs = () => {
       job_type: form.job_type || null,
       work_mode: form.work_mode || null,
       experience_level: form.experience_level || null,
+      min_education: form.min_education || 'bachelor',
+      weight_skills: Number(form.weight_skills) || 35,
+      weight_education: Number(form.weight_education) || 25,
+      weight_experience: Number(form.weight_experience) || 20,
+      weight_quiz: Number(form.weight_quiz) || 20,
+      strict_education: Boolean(form.strict_education),
       location: form.location.trim(),
       salary_min: form.salary_min,
       salary_max: form.salary_max,
       salary_currency: form.salary_currency || 'PKR',
       application_deadline: form.application_deadline || null,
       status: form.status || 'active',
+    }
+
+    const totalWeights = payload.weight_skills + payload.weight_education + payload.weight_experience + payload.weight_quiz
+    if (totalWeights !== 100) {
+      toast.error(`Rubric weights must add up to exactly 100% (Current sum: ${totalWeights}%)`)
+      return
     }
 
     if (!payload.title || !payload.description || !payload.required_skills) {
@@ -497,6 +542,129 @@ const CompanyJobs = () => {
                     onChange={handleChange}
                     className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
                   />
+                </div>
+              </div>
+
+              {/* ATS Evaluation Rubric & Education Criteria */}
+              <div className="rounded-2xl border border-indigo-100 bg-indigo-50/40 p-4 sm:p-5 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-gray-900 flex items-center gap-2">
+                      <GraduationCap className="w-4 h-4 text-indigo-600" />
+                      ATS Scoring Rubrics & Education Policy
+                    </h3>
+                    <p className="text-xs text-gray-500 mt-0.5">
+                      Configure custom weights and minimum qualifications according to company hiring policy.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-xs text-gray-500 font-medium">Presets:</span>
+                    <button
+                      type="button"
+                      onClick={() => applyRubricPreset('balanced')}
+                      className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-white border border-gray-200 text-gray-700 hover:border-indigo-300"
+                    >
+                      Balanced
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyRubricPreset('skills_first')}
+                      className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-white border border-gray-200 text-gray-700 hover:border-indigo-300"
+                    >
+                      Skills-First
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyRubricPreset('academic_strict')}
+                      className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-white border border-gray-200 text-gray-700 hover:border-indigo-300"
+                    >
+                      Academic Strict
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid md:grid-cols-5 gap-3">
+                  <div>
+                    <label className="text-xs font-semibold text-gray-700 mb-1 block">Min Education</label>
+                    <select
+                      name="min_education"
+                      value={form.min_education}
+                      onChange={handleChange}
+                      className="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-xs font-semibold outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 bg-white"
+                    >
+                      {educationOptions.map((opt) => (
+                        <option key={opt.key} value={opt.key}>{opt.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-gray-700 mb-1 block">Skills Match Weight (%)</label>
+                    <input
+                      type="number"
+                      name="weight_skills"
+                      min="0"
+                      max="100"
+                      value={form.weight_skills}
+                      onChange={handleChange}
+                      className="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-xs font-semibold outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-gray-700 mb-1 block">Education Weight (%)</label>
+                    <input
+                      type="number"
+                      name="weight_education"
+                      min="0"
+                      max="100"
+                      value={form.weight_education}
+                      onChange={handleChange}
+                      className="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-xs font-semibold outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-gray-700 mb-1 block">Experience Weight (%)</label>
+                    <input
+                      type="number"
+                      name="weight_experience"
+                      min="0"
+                      max="100"
+                      value={form.weight_experience}
+                      onChange={handleChange}
+                      className="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-xs font-semibold outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs font-semibold text-gray-700 mb-1 block">Quiz Weight (%)</label>
+                    <input
+                      type="number"
+                      name="weight_quiz"
+                      min="0"
+                      max="100"
+                      value={form.weight_quiz}
+                      onChange={handleChange}
+                      className="w-full rounded-xl border border-gray-200 px-3 py-2.5 text-xs font-semibold outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 bg-white"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2 border-t border-indigo-100/70">
+                  <label className="flex items-center gap-2 text-xs text-gray-700 font-medium cursor-pointer">
+                    <input
+                      type="checkbox"
+                      name="strict_education"
+                      checked={form.strict_education}
+                      onChange={handleChange}
+                      className="rounded text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <span><strong>Strict Education Filter:</strong> Penalize & cap score for candidates with education below minimum requirement</span>
+                  </label>
+                  <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${
+                    (Number(form.weight_skills) + Number(form.weight_education) + Number(form.weight_experience) + Number(form.weight_quiz)) === 100
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-red-100 text-red-800'
+                  }`}>
+                    Total: {Number(form.weight_skills) + Number(form.weight_education) + Number(form.weight_experience) + Number(form.weight_quiz)}%
+                  </span>
                 </div>
               </div>
 

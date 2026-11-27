@@ -1831,12 +1831,51 @@ const CompanyApplicants = () => {
 
                     {['overview', 'quiz'].includes(detailTab) && (
                       <section>
-                      <h3 className="font-bold text-gray-900 mb-3">Score breakdown</h3>
-                      <div className="rounded-2xl border border-gray-100 p-4 space-y-5">
-                        <ScoreBar label="Resume similarity" weight={50} value={selectedApplication.similarity_score} />
-                        <ScoreBar label="Skill match" weight={30} value={selectedApplication.skill_gap_score} />
-                        <ScoreBar label="Soft skills quiz" weight={20} value={selectedApplication.soft_skill_score} />
-                      </div>
+                        <div className="flex items-center justify-between mb-3">
+                          <h3 className="font-bold text-gray-900">ATS Rubric Breakdown</h3>
+                          <span className="text-xs text-gray-500 font-medium">Configured by Company Policy</span>
+                        </div>
+                        <div className="rounded-2xl border border-gray-100 p-4 space-y-4">
+                          <ScoreBar label="Skills Match" weight={selectedApplication.job_posting?.weight_skills || 35} value={selectedApplication.skill_gap_score || selectedApplication.similarity_score} />
+                          <ScoreBar
+                            label="Education Qualification"
+                            weight={selectedApplication.job_posting?.weight_education || 25}
+                            value={selectedApplication.education_score !== null && selectedApplication.education_score !== undefined
+                              ? selectedApplication.education_score
+                              : (selectedApplication.education_match_status === 'below_minimum' ? 10 : 100)}
+                          />
+                          <ScoreBar
+                            label="Experience Level"
+                            weight={selectedApplication.job_posting?.weight_experience || 20}
+                            value={selectedApplication.experience_score !== null && selectedApplication.experience_score !== undefined
+                              ? selectedApplication.experience_score
+                              : 100}
+                          />
+                          <ScoreBar label="Soft Skills Assessment" weight={selectedApplication.job_posting?.weight_quiz || 20} value={selectedApplication.soft_skill_score} />
+
+                          {/* Education Compliance Banner */}
+                          <div className={`mt-3 p-3 rounded-xl border text-xs flex items-center gap-2.5 font-medium ${
+                            selectedApplication.education_match_status === 'below_minimum'
+                              ? 'bg-rose-50 text-rose-800 border-rose-200'
+                              : 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                          }`}>
+                            {selectedApplication.education_match_status === 'below_minimum' ? (
+                              <>
+                                <span className="w-2.5 h-2.5 rounded-full bg-rose-500 flex-shrink-0" />
+                                <span>
+                                  <strong>⚠ Below Minimum Education:</strong> Role requires <strong>{(selectedApplication.job_posting?.min_education || 'bachelor').toUpperCase()}</strong>. Candidate profile indicates <strong>{(selectedApplication.candidate_education_level || 'matric').toUpperCase()}</strong>. ATS score capped to prevent outscoring qualified degree holders.
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 flex-shrink-0" />
+                                <span>
+                                  <strong>✓ Minimum Education Satisfied:</strong> Verified for {(selectedApplication.job_posting?.min_education || 'bachelor').toUpperCase()} requirement.
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </div>
                       </section>
                     )}
 
@@ -2555,18 +2594,26 @@ const CompanyApplicants = () => {
                                 {application.interview_scheduled_at ? formatDateTime(application.interview_scheduled_at) : 'Not scheduled'}
                               </span>
                             </div>
-                            <div className="grid grid-cols-3 gap-2 pt-2">
+                            <div className="grid grid-cols-4 gap-1.5 pt-2">
                               <div className="rounded-xl bg-gray-50 p-2 text-center">
-                                <p className="font-bold text-gray-900">{scoreNumber(application.similarity_score)}%</p>
-                                <p className="text-[11px] text-gray-500">Resume</p>
+                                <p className="font-bold text-gray-900">{scoreNumber(application.skill_gap_score || application.similarity_score)}%</p>
+                                <p className="text-[11px] text-gray-500">Skills</p>
+                              </div>
+                              <div className={`rounded-xl p-2 text-center border ${
+                                application.education_match_status === 'below_minimum'
+                                  ? 'bg-rose-50 border-rose-200 text-rose-700'
+                                  : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                              }`}>
+                                <p className="font-bold">{application.education_match_status === 'below_minimum' ? 'Unmet' : 'Met'}</p>
+                                <p className="text-[11px]">Edu</p>
                               </div>
                               <div className="rounded-xl bg-gray-50 p-2 text-center">
-                                <p className="font-bold text-gray-900">{scoreNumber(application.skill_gap_score)}%</p>
-                                <p className="text-[11px] text-gray-500">Skills</p>
+                                <p className="font-bold text-gray-900">{scoreNumber(application.experience_score || 100)}%</p>
+                                <p className="text-[11px] text-gray-500">Exp</p>
                               </div>
                               <div className="rounded-xl bg-gray-50 p-2 text-center">
                                 <p className="font-bold text-gray-900">{scoreNumber(application.soft_skill_score)}%</p>
-                                <p className="text-[11px] text-gray-500">Soft</p>
+                                <p className="text-[11px] text-gray-500">Quiz</p>
                               </div>
                             </div>
                           </div>

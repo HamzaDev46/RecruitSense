@@ -56,12 +56,23 @@ class JobPosting extends Model
         'salary_currency',
         'application_deadline',
         'status',
+        'min_education',
+        'weight_skills',
+        'weight_education',
+        'weight_experience',
+        'weight_quiz',
+        'strict_education',
     ];
 
     protected $casts = [
         'salary_min' => 'integer',
         'salary_max' => 'integer',
         'application_deadline' => 'date:Y-m-d',
+        'weight_skills' => 'integer',
+        'weight_education' => 'integer',
+        'weight_experience' => 'integer',
+        'weight_quiz' => 'integer',
+        'strict_education' => 'boolean',
     ];
 
     protected $appends = [
@@ -99,6 +110,11 @@ class JobPosting extends Model
     public function applications(): HasMany
     {
         return $this->hasMany(Application::class, 'job_id');
+    }
+
+    public function quizQuestions(): HasMany
+    {
+        return $this->hasMany(QuizQuestion::class, 'job_id');
     }
 
     public function savedJobs(): HasMany

@@ -94,28 +94,57 @@ class ApplicationController extends Controller
 
         // Save AI results if successful
         if (!isset($aiResult['error'])) {
-            $similarityScore = $aiResult['similarity_score'] ?? 0;
-            $skillGapScore = $aiResult['skill_gap_score'] ?? 0;
+            $similarityScore = (float) ($aiResult['similarity_score'] ?? 0);
+            $skillGapScore   = (float) ($aiResult['skill_gap_score'] ?? 0);
+            $extractedText   = (string) ($aiResult['extracted_text'] ?? '');
 
-            // Calculate final score: 50% similarity + 30% skill gap + 20% soft skill
-            // Soft skill = 0 initially (quiz baad mein hota hai)
-            $finalScore = round(
-                ($similarityScore * 0.50) + ($skillGapScore * 0.30) + (0 * 0.20),
-                2
+            // 1. Detect candidate's education & evaluate against job minimum requirement
+            $candidateEdu = \App\Services\EducationScorer::detectCandidateEducation(
+                $extractedText,
+                $user->jobSeeker?->education ?? ''
+            );
+            $eduEval = \App\Services\EducationScorer::evaluateEducation(
+                $job->min_education ?? 'bachelor',
+                $candidateEdu
             );
 
-            // MANUAL HR HIRING AUTHORITY:
-            // All applications start in pending status so HR retains 100% control to review, shortlist, or reject
-            $isAutoShortlisted = false;
+            // 2. Evaluate experience against required level
+            $expEval = \App\Services\EducationScorer::evaluateExperience(
+                $job->experience_level ?? 'entry',
+                $extractedText,
+                $user->jobSeeker?->experience ?? ''
+            );
+
+            // 3. Compute Multi-Factor ATS Rubric Score (Skills %, Education %, Experience %, Quiz %)
+            $rubric = \App\Services\EducationScorer::calculateRubricScore(
+                $job,
+                $similarityScore,
+                $skillGapScore,
+                $eduEval['score'],
+                $expEval['score'],
+                0, // Soft skill quiz is 0 initially (taken later)
+                $eduEval['is_below_minimum']
+            );
+
+            $finalScore = $rubric['final_score'];
             $status = Application::STATUS_PENDING;
-            $companyNotes = "AI Match Score: {$finalScore}%. In review queue awaiting HR hiring decision.";
+
+            $educationNote = $eduEval['is_below_minimum']
+                ? " [Education Below Requirement: Job requires " . ($eduEval['required_label'] ?? 'BS') . ", Candidate has " . ($eduEval['candidate_label'] ?? 'Unspecified') . "]"
+                : " [Education Requirement Met: " . ($eduEval['candidate_label'] ?? 'BS') . "]";
+
+            $companyNotes = "AI Match Score: {$finalScore}%.{$educationNote} In review queue awaiting HR hiring decision.";
 
             $application->update([
-                'similarity_score' => $similarityScore,
-                'skill_gap_score'  => $skillGapScore,
-                'final_score'      => $finalScore,
-                'status'           => $status,
-                'company_notes'    => $companyNotes,
+                'similarity_score'          => $similarityScore,
+                'skill_gap_score'           => $skillGapScore,
+                'education_score'           => $eduEval['score'],
+                'experience_score'          => $expEval['score'],
+                'candidate_education_level' => $candidateEdu['level'],
+                'education_match_status'    => $eduEval['status'],
+                'final_score'               => $finalScore,
+                'status'                    => $status,
+                'company_notes'             => $companyNotes,
             ]);
 
             // Save missing skills with recommended courses (skill gaps)

@@ -454,6 +454,17 @@ class BahriaUniversityJobsSeeder extends Seeder
                     'salary_currency' => $jobData['salary_currency'],
                     'application_deadline' => $jobData['application_deadline'],
                     'status' => $jobData['status'],
+                    'min_education' => match ($jobKey) {
+                        'mali' => 'matric',
+                        'naib' => 'none',
+                        'assistant_director' => 'master',
+                        default => 'bachelor',
+                    },
+                    'weight_skills' => 35,
+                    'weight_education' => 25,
+                    'weight_experience' => 20,
+                    'weight_quiz' => 20,
+                    'strict_education' => true,
                 ]
             );
 
@@ -509,8 +520,28 @@ class BahriaUniversityJobsSeeder extends Seeder
                     ]
                 );
 
-                // Create or update Application: all start in pending so HR manually evaluates, shortlists, or rejects
-                $score = $candidateInfo['score'] ?? 85;
+                // Compute education match using EducationScorer
+                $eduInfo = \App\Services\EducationScorer::detectCandidateEducation('', $candidateInfo['education'] ?? '');
+                $eduEval = \App\Services\EducationScorer::evaluateEducation($posting->min_education ?? 'bachelor', $eduInfo);
+                $eduScore = $eduEval['score'];
+                $isBelowEdu = $eduEval['is_below_minimum'];
+
+                // Calculate weighted rubric score
+                $simScore = (float) ($candidateInfo['score'] ?? 85);
+                $skillGapScore = max(5, 100 - $simScore - rand(0, 5));
+                $softSkillScore = rand(80, 95);
+
+                $rubric = \App\Services\EducationScorer::calculateRubricScore(
+                    $posting,
+                    $simScore,
+                    $skillGapScore,
+                    $eduScore,
+                    100.0, // experience meets
+                    $softSkillScore,
+                    $isBelowEdu
+                );
+
+                $finalScore = $rubric['final_score'];
                 $status = 'pending';
 
                 Application::updateOrCreate(
@@ -520,10 +551,15 @@ class BahriaUniversityJobsSeeder extends Seeder
                     ],
                     [
                         'status' => $status,
-                        'similarity_score' => $score,
-                        'skill_gap_score' => max(5, 100 - $score - rand(0, 5)),
-                        'soft_skill_score' => rand(80, 95),
-                        'final_score' => $score,
+                        'similarity_score' => $simScore,
+                        'skill_gap_score' => $skillGapScore,
+                        'soft_skill_score' => $softSkillScore,
+                        'education_score' => $eduScore,
+                        'experience_score' => 100.0,
+                        'candidate_education_level' => $eduInfo['level'],
+                        'education_match_status' => $eduEval['status'],
+                        'final_score' => $finalScore,
+                        'company_notes' => "AI Match Score: {$finalScore}%. " . $eduEval['message'],
                         'cover_letter' => "Respected HR Manager, I am applying for the post of {$jobData['title']} at Bahria University Islamabad Campus. My verified resume is attached for your kind evaluation. Sincerely, {$candidateName}.",
                     ]
                 );

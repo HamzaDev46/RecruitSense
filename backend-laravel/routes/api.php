@@ -292,7 +292,8 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::put('/quiz-questions/{id}', [QuizController::class, 'update']);
     Route::delete('/quiz-questions/{id}', [QuizController::class, 'destroy']);
 
-    // Quiz routes — Job Seeker takes quiz
+    // Quiz routes — Job Seeker takes quiz (per-application & randomized)
+    Route::get('/applications/{applicationId}/quiz-questions', [QuizController::class, 'getQuestionsForApplication']);
     Route::get('/companies/{companyId}/quiz-questions', [QuizController::class, 'getQuestionsForCompany']);
     Route::post('/applications/{applicationId}/submit-quiz', [QuizController::class, 'submitAnswers']);
 
