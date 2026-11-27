@@ -284,43 +284,45 @@ class QuizController extends Controller
         $job = $application->jobPosting;
         $companyId = $job->company_id;
 
-        // 1. Check if application already has a specific randomized set assigned
-        $assignedIds = $application->assigned_quiz_question_ids;
-        $questions = collect();
+        // Permanently purge any default/auto-generated 'Role Competency' questions across the system
+        QuizQuestion::where('category', 'Role Competency')
+            ->orWhere('category', 'like', '%role competency%')
+            ->delete();
 
-        if (!empty($assignedIds) && is_array($assignedIds)) {
-            $questions = QuizQuestion::whereIn('id', $assignedIds)->get();
+        // 1. Fetch questions specifically configured for this Job
+        $pool = QuizQuestion::where('job_id', $job->id)->get();
+
+        // Fallback to company's general question bank if job has no questions
+        if ($pool->isEmpty()) {
+            $pool = QuizQuestion::where('company_id', $companyId)->whereNull('job_id')->get();
         }
 
-        // 2. If no questions assigned yet (or deleted), construct randomized set from pool
-        if ($questions->count() < 5) {
-            // First check questions specific to this Job
+        // ONLY if completely empty (0 questions exist anywhere), auto-generate 5 of Communication
+        if ($pool->isEmpty()) {
+            $this->autoGenerateQuestionsForJob($job, 5);
             $pool = QuizQuestion::where('job_id', $job->id)->get();
+        }
 
-            // If question pool for this specific job has fewer than 5 questions, generate 10 questions for it
-            if ($pool->count() < 5) {
-                $this->autoGenerateQuestionsForJob($job, 10);
-                $pool = QuizQuestion::where('job_id', $job->id)->get();
-            }
+        // 2. Resolve questions for this candidate session
+        $assignedIds = $application->assigned_quiz_question_ids;
+        $validPoolIds = $pool->pluck('id')->all();
 
-            // Fallback / complement with company-level questions if still needed
-            if ($pool->count() < 5) {
-                $companyPool = QuizQuestion::where('company_id', $companyId)->get();
-                if ($companyPool->isEmpty()) {
-                    $this->autoGenerateQuestionsForCompany($companyId, 'Communication', 5, $job->title, $job->required_skills);
-                    $companyPool = QuizQuestion::where('company_id', $companyId)->get();
-                }
-                $pool = $pool->concat($companyPool)->unique('id');
-            }
+        // Check if assigned IDs exist and are all valid members of current pool
+        $hasStaleOrMismatch = empty($assignedIds) ||
+            !is_array($assignedIds) ||
+            count(array_diff($assignedIds, $validPoolIds)) > 0 ||
+            count($assignedIds) === 0;
 
-            // ANTI-CHEATING / APPLICANT VARIATION:
-            // Two different candidates applying for the exact same job get different questions!
-            $selected = $pool->shuffle()->take(5);
+        if ($hasStaleOrMismatch) {
+            $takeCount = min($pool->count(), 5);
+            $selected = $pool->shuffle()->take($takeCount);
 
             $application->assigned_quiz_question_ids = $selected->pluck('id')->values()->all();
             $application->save();
 
             $questions = $selected;
+        } else {
+            $questions = QuizQuestion::whereIn('id', $assignedIds)->get();
         }
 
         $formatted = $questions->map(function ($q) {
@@ -347,7 +349,7 @@ class QuizController extends Controller
     public function autoGenerateQuestionsForJob(\App\Models\JobPosting $job, int $count = 10): void
     {
         try {
-            $category = 'Role Competency';
+            $category = 'Communication';
             $aiResult = $this->aiService->generateQuiz($category, $count, $job->title, $job->required_skills);
 
             if (!isset($aiResult['error']) && !empty($aiResult['questions']) && is_array($aiResult['questions'])) {
