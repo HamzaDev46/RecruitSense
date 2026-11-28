@@ -280,6 +280,44 @@ class QuizController extends Controller
     }
 
     /**
+     * Company deletes all quiz questions (or filtered by category / job).
+     */
+    public function deleteAll(Request $request)
+    {
+        $user = $request->user();
+
+        if ($user->role !== 'company' || !$user->company) {
+            return response()->json(['message' => 'Unauthorized'], 403);
+        }
+
+        $companyId = $user->company->id;
+        $category = $request->input('category');
+        $jobId = $request->input('job_id');
+
+        $query = QuizQuestion::where('company_id', $companyId);
+
+        if (!empty($category) && $category !== 'all') {
+            $query->where('category', $category);
+        }
+
+        if ($jobId !== null && $jobId !== 'all' && $jobId !== '') {
+            if ($jobId === 'general') {
+                $query->whereNull('job_id');
+            } else {
+                $query->where('job_id', (int) $jobId);
+            }
+        }
+
+        $count = $query->count();
+        $query->delete();
+
+        return response()->json([
+            'message' => "Successfully deleted {$count} quiz question" . ($count === 1 ? '' : 's'),
+            'deleted_count' => $count,
+        ]);
+    }
+
+    /**
      * Get company's quiz assessment settings (e.g. sample size per applicant)
      */
     public function getQuizSettings(Request $request)

@@ -76,6 +76,9 @@ const CompanyQuiz = () => {
   const [previewOpen, setPreviewOpen] = useState(false)
   const [sampleSize, setSampleSize] = useState(10)
   const [updatingSettings, setUpdatingSettings] = useState(false)
+  const [deleteAllModalOpen, setDeleteAllModalOpen] = useState(false)
+  const [deletingAll, setDeletingAll] = useState(false)
+  const [deleteAllScope, setDeleteAllScope] = useState('all')
 
   useEffect(() => {
     let active = true
@@ -330,6 +333,39 @@ const CompanyQuiz = () => {
     }
   }
 
+  const confirmDeleteAll = async () => {
+    setDeletingAll(true)
+    try {
+      const isFilteredOnly = deleteAllScope === 'filtered' && (categoryFilter !== 'all' || jobFilter !== 'all')
+      const payload = isFilteredOnly
+        ? {
+            category: categoryFilter !== 'all' ? categoryFilter : undefined,
+            job_id: jobFilter !== 'all' ? jobFilter : undefined,
+          }
+        : {}
+
+      const res = await api.delete('/quiz-questions/bulk/delete-all', { data: payload })
+
+      if (isFilteredOnly) {
+        setQuestions((current) => current.filter((q) => {
+          const matchCat = categoryFilter === 'all' || q.category === categoryFilter
+          const matchJob = jobFilter === 'all' || (jobFilter === 'general' ? !q.job_id : String(q.job_id) === String(jobFilter))
+          return !(matchCat && matchJob)
+        }))
+      } else {
+        setQuestions([])
+      }
+
+      resetForm()
+      setDeleteAllModalOpen(false)
+      toast.success(res.data?.message || 'Questions deleted successfully')
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to delete questions')
+    } finally {
+      setDeletingAll(false)
+    }
+  }
+
   const previewQuestions = categoryFilter === 'all' ? questions : filteredQuestions
 
   return (
@@ -340,15 +376,29 @@ const CompanyQuiz = () => {
             <h1 className="text-2xl font-bold text-gray-900">Quiz Management</h1>
             <p className="text-sm text-gray-500 mt-1">Manage soft-skill questions used in application scoring.</p>
           </div>
-          <button
-            type="button"
-            onClick={() => setPreviewOpen(true)}
-            disabled={questions.length === 0}
-            className="h-11 px-4 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 text-sm font-semibold hover:bg-indigo-100 disabled:opacity-50 flex items-center justify-center gap-2"
-          >
-            <Eye className="w-4 h-4" />
-            Preview quiz
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteAllScope(categoryFilter !== 'all' || jobFilter !== 'all' ? 'filtered' : 'all')
+                setDeleteAllModalOpen(true)
+              }}
+              disabled={questions.length === 0}
+              className="h-11 px-4 rounded-xl border border-red-200 bg-red-50 text-red-700 text-sm font-semibold hover:bg-red-100 disabled:opacity-40 flex items-center justify-center gap-2 transition-colors"
+            >
+              <Trash2 className="w-4 h-4" />
+              Delete all questions
+            </button>
+            <button
+              type="button"
+              onClick={() => setPreviewOpen(true)}
+              disabled={questions.length === 0}
+              className="h-11 px-4 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 text-sm font-semibold hover:bg-indigo-100 disabled:opacity-50 flex items-center justify-center gap-2"
+            >
+              <Eye className="w-4 h-4" />
+              Preview quiz
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mb-5">
@@ -883,6 +933,105 @@ const CompanyQuiz = () => {
                     <Trash2 className="w-4 h-4" />
                   )}
                   Delete
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleteAllModalOpen && (
+        <div className="fixed inset-0 z-50 bg-gray-900/50 backdrop-blur-sm flex items-center justify-center px-4">
+          <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-gray-100 overflow-hidden">
+            <div className="p-5 border-b border-gray-100 flex items-start justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-red-100 text-red-600 flex items-center justify-center font-bold">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="text-lg font-bold text-gray-900">Delete Questions</h2>
+                  <p className="text-xs text-gray-500 mt-0.5">This action cannot be undone.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDeleteAllModalOpen(false)}
+                className="w-9 h-9 rounded-full border border-gray-200 text-gray-500 hover:bg-gray-50 flex items-center justify-center"
+                aria-label="Close delete confirmation"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5">
+              {(categoryFilter !== 'all' || jobFilter !== 'all') ? (
+                <div className="space-y-3 mb-4">
+                  <p className="text-sm text-gray-600">
+                    Choose which questions you want to remove from your assessment bank:
+                  </p>
+                  <div className="space-y-2">
+                    <label className="flex items-center gap-3 p-3 rounded-xl border border-gray-200 hover:bg-gray-50 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="deleteScope"
+                        checked={deleteAllScope === 'filtered'}
+                        onChange={() => setDeleteAllScope('filtered')}
+                        className="text-red-600 focus:ring-red-500"
+                      />
+                      <div>
+                        <span className="text-sm font-semibold text-gray-900">
+                          Delete filtered questions only ({filteredQuestions.length})
+                        </span>
+                        <p className="text-xs text-gray-500">
+                          Category: {categoryFilter !== 'all' ? categoryFilter : 'All'} | Job: {jobFilter !== 'all' ? (jobs.find(j => String(j.id) === String(jobFilter))?.title || jobFilter) : 'All'}
+                        </p>
+                      </div>
+                    </label>
+                    <label className="flex items-center gap-3 p-3 rounded-xl border border-red-200 bg-red-50/40 hover:bg-red-50 cursor-pointer">
+                      <input
+                        type="radio"
+                        name="deleteScope"
+                        checked={deleteAllScope === 'all'}
+                        onChange={() => setDeleteAllScope('all')}
+                        className="text-red-600 focus:ring-red-500"
+                      />
+                      <div>
+                        <span className="text-sm font-semibold text-red-900">
+                          Delete ALL questions in bank ({questions.length})
+                        </span>
+                        <p className="text-xs text-red-600">
+                          Permanently clears all questions across all categories and jobs.
+                        </p>
+                      </div>
+                    </label>
+                  </div>
+                </div>
+              ) : (
+                <p className="text-sm text-gray-600 leading-relaxed">
+                  Are you sure you want to delete <strong className="text-red-600 font-bold">all {questions.length} questions</strong> from your assessment bank? This will reset your question bank and allow you to generate a fresh batch.
+                </p>
+              )}
+
+              <div className="mt-6 flex flex-col sm:flex-row sm:justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDeleteAllModalOpen(false)}
+                  className="h-10 px-4 rounded-xl border border-gray-200 text-sm font-semibold text-gray-700 hover:bg-gray-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingAll || (deleteAllScope === 'filtered' ? filteredQuestions.length === 0 : questions.length === 0)}
+                  onClick={confirmDeleteAll}
+                  className="h-10 px-4 rounded-xl bg-red-600 text-white text-sm font-semibold hover:bg-red-700 disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  {deletingAll ? (
+                    <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  ) : (
+                    <Trash2 className="w-4 h-4" />
+                  )}
+                  Yes, Delete {deleteAllScope === 'filtered' && (categoryFilter !== 'all' || jobFilter !== 'all') ? `${filteredQuestions.length} Questions` : `All ${questions.length} Questions`}
                 </button>
               </div>
             </div>

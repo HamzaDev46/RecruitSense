@@ -292,6 +292,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/my-quiz-questions', [QuizController::class, 'myQuestions']);
     Route::get('/company/quiz-settings', [QuizController::class, 'getQuizSettings']);
     Route::post('/company/quiz-settings', [QuizController::class, 'updateQuizSettings']);
+    Route::delete('/quiz-questions/bulk/delete-all', [QuizController::class, 'deleteAll']);
     Route::put('/quiz-questions/{id}', [QuizController::class, 'update']);
     Route::delete('/quiz-questions/{id}', [QuizController::class, 'destroy']);
 
