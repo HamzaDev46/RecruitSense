@@ -10,7 +10,7 @@ quiz_router = APIRouter(tags=["Quiz Generation"])
 
 class QuizGenerateRequest(BaseModel):
     category: Optional[str] = Field(default="Communication", description="Quiz category or skill area")
-    count: Optional[int] = Field(default=5, description="Number of questions to generate (1 to 10)")
+    count: Optional[int] = Field(default=5, description="Number of questions to generate (1 to 30)")
     job_title: Optional[str] = Field(default=None, description="Job title context")
     required_skills: Optional[str] = Field(default=None, description="Required skills list")
 
@@ -25,7 +25,7 @@ async def generate_quiz(payload: QuizGenerateRequest):
     required_skills = (payload.required_skills or "").strip()
 
     count = payload.count or 5
-    count = max(1, min(int(count), 10))
+    count = max(1, min(int(count), 30))
 
     if not category:
         return JSONResponse(

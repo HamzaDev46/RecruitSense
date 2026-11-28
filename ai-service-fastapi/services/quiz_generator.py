@@ -286,7 +286,7 @@ def generate_quiz_openai(category: str, count: int = 5, job_title: str = '', req
     return {"error": "OpenAI returned no valid questions."}
 
 
-def _get_smart_fallback_quiz(category: str, count: int = 5) -> dict:
+def _get_smart_fallback_quiz(category: str, count: int = 5, job_title: str = '', **kwargs) -> dict:
     """
     Guaranteed zero-downtime instant fallback bank.
     Ensures the application never returns 500/503 errors under any circumstances.
