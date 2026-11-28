@@ -74,6 +74,8 @@ const CompanyQuiz = () => {
   const [deleteQuestion, setDeleteQuestion] = useState(null)
   const [deleting, setDeleting] = useState(false)
   const [previewOpen, setPreviewOpen] = useState(false)
+  const [sampleSize, setSampleSize] = useState(10)
+  const [updatingSettings, setUpdatingSettings] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -81,7 +83,8 @@ const CompanyQuiz = () => {
     Promise.allSettled([
       api.get('/my-quiz-questions'),
       api.get('/my-jobs'),
-    ]).then(([quizRes, jobsRes]) => {
+      api.get('/company/quiz-settings'),
+    ]).then(([quizRes, jobsRes, settingsRes]) => {
       if (!active) return
       if (quizRes.status === 'fulfilled') {
         setQuestions(quizRes.value?.data || [])
@@ -90,6 +93,9 @@ const CompanyQuiz = () => {
       }
       if (jobsRes.status === 'fulfilled') {
         setJobs(jobsRes.value?.data || [])
+      }
+      if (settingsRes.status === 'fulfilled' && settingsRes.value?.data?.quiz_sample_size) {
+        setSampleSize(Number(settingsRes.value.data.quiz_sample_size))
       }
     }).finally(() => {
       if (active) setLoading(false)
@@ -293,6 +299,20 @@ const CompanyQuiz = () => {
     }
   }
 
+  const handleSampleSizeChange = async (newSize) => {
+    const size = Number(newSize)
+    setSampleSize(size)
+    setUpdatingSettings(true)
+    try {
+      await api.post('/company/quiz-settings', { quiz_sample_size: size })
+      toast.success(`Candidate quiz length updated: each applicant receives ${size} MCQs`)
+    } catch (err) {
+      toast.error('Failed to update candidate quiz length')
+    } finally {
+      setUpdatingSettings(false)
+    }
+  }
+
   const confirmDelete = async () => {
     if (!deleteQuestion) return
 
@@ -429,6 +449,52 @@ const CompanyQuiz = () => {
                 )}
                 Generate
               </button>
+            </div>
+          </div>
+
+          <div className="mt-4 pt-4 border-t border-gray-100 flex flex-col md:flex-row md:items-center md:justify-between gap-3 bg-indigo-50/40 -mx-4 -mb-4 sm:-mx-5 sm:-mb-5 p-4 rounded-b-2xl">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold text-sm shrink-0">
+                🛡️
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-bold text-gray-900">
+                    Candidate Quiz Length & Anti-Cheating Setting
+                  </span>
+                  <span className="text-[11px] px-2 py-0.5 rounded-full font-semibold bg-emerald-100 text-emerald-800">
+                    Active: {sampleSize} MCQs per applicant
+                  </span>
+                </div>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Your question bank has <strong className="text-indigo-700 font-semibold">{questions.length}</strong> questions. Each applicant receives a randomized subset of {sampleSize} questions with shuffled options (A–D).
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 self-end md:self-center">
+              <label htmlFor="sampleSizeSelect" className="text-xs font-semibold text-gray-700 whitespace-nowrap">
+                Candidate receives:
+              </label>
+              <select
+                id="sampleSizeSelect"
+                value={sampleSize}
+                onChange={(e) => handleSampleSizeChange(e.target.value)}
+                disabled={updatingSettings}
+                className="h-10 rounded-xl border border-indigo-200 bg-white px-3 text-xs font-bold text-indigo-700 outline-none focus:ring-2 focus:ring-indigo-300 cursor-pointer shadow-sm disabled:opacity-50"
+              >
+                <option value={5}>5 MCQs per candidate</option>
+                <option value={8}>8 MCQs per candidate</option>
+                <option value={10}>10 MCQs per candidate (Default)</option>
+                <option value={12}>12 MCQs per candidate</option>
+                <option value={15}>15 MCQs per candidate</option>
+                <option value={20}>20 MCQs per candidate</option>
+                <option value={25}>25 MCQs per candidate</option>
+                <option value={30}>30 MCQs per candidate (All)</option>
+              </select>
+              {updatingSettings && (
+                <span className="w-4 h-4 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
+              )}
             </div>
           </div>
         </section>

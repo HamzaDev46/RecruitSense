@@ -286,10 +286,12 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/resume-insights', [ResumeInsightController::class, 'show']);
     Route::delete('/resume', [ResumeController::class, 'destroy']);
     
-    // Quiz routes — Company manages questions
+    // Quiz routes — Company manages questions & settings
     Route::post('/quiz-questions', [QuizController::class, 'store']);
     Route::post('/quiz-questions/generate', [QuizController::class, 'generate']);
     Route::get('/my-quiz-questions', [QuizController::class, 'myQuestions']);
+    Route::get('/company/quiz-settings', [QuizController::class, 'getQuizSettings']);
+    Route::post('/company/quiz-settings', [QuizController::class, 'updateQuizSettings']);
     Route::put('/quiz-questions/{id}', [QuizController::class, 'update']);
     Route::delete('/quiz-questions/{id}', [QuizController::class, 'destroy']);
 

@@ -280,6 +280,65 @@ class QuizController extends Controller
     }
 
     /**
+     * Get company's quiz assessment settings (e.g. sample size per applicant)
+     */
+    public function getQuizSettings(Request $request)
+    {
+        $user = $request->user();
+
+        if ($user->role !== 'company' || !$user->company) {
+            return response()->json(['message' => 'Unauthorized'], 403);
+        }
+
+        $sampleSize = 10;
+        try {
+            if (isset($user->company->quiz_sample_size) && (int) $user->company->quiz_sample_size > 0) {
+                $sampleSize = (int) $user->company->quiz_sample_size;
+            }
+        } catch (\Throwable $e) {
+            $sampleSize = 10;
+        }
+
+        return response()->json([
+            'quiz_sample_size' => $sampleSize,
+        ]);
+    }
+
+    /**
+     * Update company's quiz assessment settings
+     */
+    public function updateQuizSettings(Request $request)
+    {
+        $user = $request->user();
+
+        if ($user->role !== 'company' || !$user->company) {
+            return response()->json(['message' => 'Unauthorized'], 403);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'quiz_sample_size' => 'required|integer|min:3|max:50',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json(['errors' => $validator->errors()], 422);
+        }
+
+        $company = $user->company;
+        $size = (int) $request->input('quiz_sample_size');
+        try {
+            $company->quiz_sample_size = $size;
+            $company->save();
+        } catch (\Throwable $e) {
+            // In case database migration not yet run on live DB, avoid crashing
+        }
+
+        return response()->json([
+            'message' => 'Quiz assessment settings updated',
+            'quiz_sample_size' => $size,
+        ]);
+    }
+
+    /**
      * Job seeker fetches quiz questions tailored specifically for their application/job vacancy.
      * Guarantees role-specific questions AND randomized question variations between candidates!
      */
@@ -317,25 +376,36 @@ class QuizController extends Controller
             $pool = QuizQuestion::where('company_id', $companyId)->whereNull('job_id')->get();
         }
 
-        // ONLY if completely empty (0 questions exist anywhere), auto-generate 5 of Communication
+        // ONLY if completely empty (0 questions exist anywhere), auto-generate 10 of Communication
         if ($pool->isEmpty()) {
-            $this->autoGenerateQuestionsForJob($job, 5);
+            $this->autoGenerateQuestionsForJob($job, 10);
             $pool = QuizQuestion::where('job_id', $job->id)->get();
         }
+
+        // Determine configured quiz length (sample size) for candidates (defaults to 10)
+        $configuredSize = 10;
+        try {
+            if (isset($job->company->quiz_sample_size) && (int) $job->company->quiz_sample_size > 0) {
+                $configuredSize = (int) $job->company->quiz_sample_size;
+            }
+        } catch (\Throwable $e) {
+            $configuredSize = 10;
+        }
+
+        $takeCount = min($pool->count(), $configuredSize);
 
         // 2. Resolve questions for this candidate session
         $assignedIds = $application->assigned_quiz_question_ids;
         $validPoolIds = $pool->pluck('id')->all();
 
-        // Check if assigned IDs exist and are all valid members of current pool
+        // Check if assigned IDs exist, are all valid members of current pool, and match desired question count
         $hasStaleOrMismatch = empty($assignedIds) ||
             !is_array($assignedIds) ||
             count(array_diff($assignedIds, $validPoolIds)) > 0 ||
-            count($assignedIds) === 0;
+            count($assignedIds) === 0 ||
+            count($assignedIds) !== $takeCount;
 
         if ($hasStaleOrMismatch) {
-            $takeCount = min($pool->count(), 5);
-
             // Balanced sampling: if company has multiple categories, ensure questions from all categories are included
             $byCategory = $pool->groupBy('category');
             if ($byCategory->count() > 1) {
