@@ -100,17 +100,13 @@ const ResetPasswordPage = () => {
             </div>
           </div>
 
-          <div>
-            <label className="text-sm font-semibold text-gray-700 mb-1.5 block">Reset token</label>
-            <input
-              type="text"
-              name="token"
-              value={form.token}
-              onChange={handleChange}
-              required
-              className="w-full px-4 py-3 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-all"
-            />
-          </div>
+          <input type="hidden" name="token" value={form.token} />
+
+          {!form.token && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800 font-medium">
+              No reset token found. Please click the reset link sent to your email address or request a new one from Forgot Password.
+            </div>
+          )}
 
           <div>
             <label className="text-sm font-semibold text-gray-700 mb-1.5 block">New password</label>

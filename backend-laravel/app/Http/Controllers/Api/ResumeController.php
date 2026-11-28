@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Resume;
+use App\Services\ResumeParserService;
 use App\Support\UserCache;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\File;
@@ -52,12 +53,45 @@ class ResumeController extends Controller
             'job_seeker_id' => $user->jobSeeker->id,
             'file_path' => $path,
         ]);
+
+        // Auto-extract text, skills, education, experience and sync to candidate profile
+        $extracted = ResumeParserService::parseAndSyncProfile($resume, $user->jobSeeker);
+        $resume->refresh();
         UserCache::forgetProfile($user->id);
 
         return response()->json([
-            'message' => 'Resume uploaded successfully',
+            'message' => 'Resume uploaded and profile synchronized successfully',
             'resume' => $resume,
+            'extracted' => $extracted,
         ], 201);
+    }
+
+    /**
+     * Re-parse active resume and sync to candidate profile
+     */
+    public function reparse(Request $request)
+    {
+        $user = $request->user();
+
+        if ($user->role !== 'jobseeker') {
+            return response()->json(['message' => 'Only job seekers can access this'], 403);
+        }
+
+        $resume = Resume::where('job_seeker_id', $user->jobSeeker->id)->first();
+
+        if (!$resume) {
+            return response()->json(['message' => 'No resume found to extract'], 404);
+        }
+
+        $extracted = ResumeParserService::parseAndSyncProfile($resume, $user->jobSeeker);
+        $resume->refresh();
+        UserCache::forgetProfile($user->id);
+
+        return response()->json([
+            'message' => 'Resume parsed and profile updated successfully',
+            'resume' => $resume,
+            'extracted' => $extracted,
+        ]);
     }
 
     /**

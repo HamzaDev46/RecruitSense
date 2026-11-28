@@ -16,6 +16,39 @@ class AIService
     }
 
     /**
+     * Extract full text from candidate resume PDF via FastAPI service.
+     */
+    public function extractText(string $resumePath): ?string
+    {
+        try {
+            $disk = Storage::disk('public');
+            if (!$disk->exists($resumePath)) {
+                Log::warning("Resume file not found for text extraction at path: {$resumePath}");
+                return null;
+            }
+
+            $fileContents = $disk->get($resumePath);
+
+            $response = Http::timeout(30)->attach(
+                'resume',
+                $fileContents,
+                'resume.pdf'
+            )->post($this->baseUrl . '/extract-text');
+
+            if ($response->successful()) {
+                $json = $response->json();
+                return $json['extracted_text'] ?? null;
+            }
+
+            Log::warning('FastAPI text extraction non-200 response: ' . $response->body());
+            return null;
+        } catch (\Throwable $e) {
+            Log::warning('FastAPI text extraction connection error: ' . $e->getMessage());
+            return null;
+        }
+    }
+
+    /**
      * Analyze resume against job description and required skills (Semantic + Skill Match).
      */
     public function analyzeResume(string $resumePath, string $jobDescription, string $requiredSkills): array

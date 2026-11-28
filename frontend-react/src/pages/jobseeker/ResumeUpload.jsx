@@ -32,7 +32,16 @@ const ResumeUpload = () => {
   const [uploading, setUploading] = useState(false)
   const [mergingStatus, setMergingStatus] = useState('')
   const [deleting, setDeleting] = useState(false)
+  const [syncing, setSyncing] = useState(false)
   const [dragging, setDragging] = useState(false)
+
+  const parsedSkillsList = useMemo(() => {
+    if (!resume?.parsed_skills) return []
+    return resume.parsed_skills
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+  }, [resume?.parsed_skills])
 
   const currentFileName = useMemo(() => {
     if (!resume?.file_path) return 'No resume uploaded'
@@ -187,10 +196,11 @@ const ResumeUpload = () => {
       setResume(res.data.resume)
       setSelectedFiles([])
 
+      const extractedSkillsCount = res.data.extracted?.skills?.length || 0
       toast.success(
         selectedFiles.length > 1
-          ? `All ${selectedFiles.length} pages combined & uploaded successfully!`
-          : 'Resume uploaded successfully!'
+          ? `All ${selectedFiles.length} pages combined & uploaded! Extracted ${extractedSkillsCount} skills into profile.`
+          : `Resume uploaded! Extracted ${extractedSkillsCount} skills into profile.`
       )
     } catch (err) {
       console.error(err)
@@ -198,6 +208,22 @@ const ResumeUpload = () => {
     } finally {
       setUploading(false)
       setMergingStatus('')
+    }
+  }
+
+  const handleSyncProfile = async () => {
+    setSyncing(true)
+    try {
+      const res = await api.post('/resume/sync')
+      if (res.data.resume) {
+        setResume(res.data.resume)
+      }
+      const count = res.data.extracted?.skills?.length || 0
+      toast.success(`Profile synchronized! Extracted ${count} skills from resume.`)
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to extract skills from resume')
+    } finally {
+      setSyncing(false)
     }
   }
 
@@ -462,6 +488,42 @@ const ResumeUpload = () => {
                     )}
                   </div>
 
+                  {parsedSkillsList.length > 0 ? (
+                    <div className="mt-3 p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-xs font-semibold text-slate-700 flex items-center gap-1.5">
+                          <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                          Parsed Skills ({parsedSkillsList.length})
+                        </span>
+                        <span className="text-[10px] text-emerald-600 font-medium bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200/60">
+                          Synced
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto pr-1">
+                        {parsedSkillsList.map((skill, sIdx) => (
+                          <span
+                            key={sIdx}
+                            className="px-2 py-0.5 text-[11px] font-medium bg-white text-indigo-700 border border-indigo-100 rounded-md shadow-2xs"
+                          >
+                            {skill}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mt-3 p-2.5 rounded-xl bg-amber-50/70 border border-amber-200/70 text-xs text-amber-800 flex items-center justify-between">
+                      <span>No skills extracted yet</span>
+                      <button
+                        type="button"
+                        onClick={handleSyncProfile}
+                        disabled={syncing}
+                        className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 underline disabled:opacity-50"
+                      >
+                        {syncing ? 'Extracting...' : 'Extract Now'}
+                      </button>
+                    </div>
+                  )}
+
                   <div className="mt-4 pt-3 border-t border-gray-100 flex items-center gap-2">
                     <button
                       type="button"
@@ -469,6 +531,16 @@ const ResumeUpload = () => {
                       className="flex-1 px-3 py-2 rounded-xl border border-indigo-200 text-indigo-700 font-semibold text-xs hover:bg-indigo-50 transition-all text-center"
                     >
                       Replace With New PDF
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleSyncProfile}
+                      disabled={syncing}
+                      title="Re-extract skills & sync profile"
+                      className="p-2 rounded-xl border border-indigo-200 text-indigo-600 hover:bg-indigo-50 transition-all disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
                     </button>
 
                     <button

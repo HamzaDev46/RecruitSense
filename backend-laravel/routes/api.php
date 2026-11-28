@@ -280,6 +280,7 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // Resume routes
     Route::post('/resume/upload', [ResumeController::class, 'upload']);
+    Route::post('/resume/sync', [ResumeController::class, 'reparse']);
     Route::get('/my-resume', [ResumeController::class, 'myResume']);
     Route::get('/resume/preview', [ResumeController::class, 'preview']);
     Route::get('/resume-insights', [ResumeInsightController::class, 'show']);
