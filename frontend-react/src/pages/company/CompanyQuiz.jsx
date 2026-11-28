@@ -338,10 +338,12 @@ const CompanyQuiz = () => {
               </div>
               <div>
                 <h2 className="font-bold text-gray-900">Auto-generate quiz</h2>
-                <p className="text-sm text-gray-500 mt-1">Create a ready MCQ batch for one category.</p>
+                <p className="text-sm text-gray-500 mt-1">
+                  Generate a randomized question bank. Each applicant automatically receives a distinct subset with shuffled options (1000+ candidate anti-cheating protection).
+                </p>
               </div>
             </div>
-            <div className="grid sm:grid-cols-[minmax(160px,1.2fr)_minmax(140px,1fr)_90px_auto] gap-2 xl:w-[740px]">
+            <div className="grid sm:grid-cols-[minmax(160px,1.2fr)_minmax(140px,1fr)_130px_auto] gap-2 xl:w-[780px]">
               <select
                 name="job_id"
                 value={generator.job_id}
@@ -376,6 +378,9 @@ const CompanyQuiz = () => {
                 <option value={3}>3 MCQs</option>
                 <option value={5}>5 MCQs</option>
                 <option value={10}>10 MCQs</option>
+                <option value={15}>15 MCQs (Pool)</option>
+                <option value={20}>20 MCQs (Pool)</option>
+                <option value={30}>30 MCQs (1000+ Scale)</option>
               </select>
               <button
                 type="button"

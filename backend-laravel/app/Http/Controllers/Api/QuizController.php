@@ -120,7 +120,7 @@ class QuizController extends Controller
         $validator = Validator::make($request->all(), [
             'job_id'   => 'nullable|exists:job_postings,id',
             'category' => 'required|string|max:255',
-            'count'    => 'nullable|integer|min:1|max:10',
+            'count'    => 'nullable|integer|min:1|max:30',
         ]);
 
         if ($validator->fails()) {
