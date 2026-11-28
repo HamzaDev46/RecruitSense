@@ -32,6 +32,11 @@ const defaultCategories = [
   'Problem solving',
   'Leadership',
   'Adaptability',
+  'Time Management',
+  'Conflict Resolution',
+  'Work Ethic',
+  'Technical Aptitude',
+  'Critical Thinking',
 ]
 
 const cleanOptions = (options) => options
@@ -58,8 +63,10 @@ const CompanyQuiz = () => {
   const [search, setSearch] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [form, setForm] = useState(emptyForm)
+  const [isCustomCategoryForm, setIsCustomCategoryForm] = useState(false)
   const [generator, setGenerator] = useState({
     category: 'Communication',
+    customCategory: '',
     count: 5,
     job_id: '',
   })
@@ -132,11 +139,14 @@ const CompanyQuiz = () => {
 
   const resetForm = () => {
     setForm(emptyForm)
+    setIsCustomCategoryForm(false)
     setEditingQuestion(null)
   }
 
   const openEdit = (question) => {
     const options = Array.isArray(question.options) ? question.options : []
+    const isCustom = !defaultCategories.includes(question.category)
+    setIsCustomCategoryForm(isCustom)
     setEditingQuestion(question)
     setForm({
       job_id: question.job_id ? String(question.job_id) : '',
@@ -246,10 +256,19 @@ const CompanyQuiz = () => {
   }
 
   const generateQuestions = async () => {
+    const effectiveCategory = generator.category === '__custom__'
+      ? (generator.customCategory || '').trim()
+      : (generator.category || '').trim()
+
+    if (!effectiveCategory) {
+      toast.error('Please enter a category name')
+      return
+    }
+
     setGenerating(true)
     try {
       const payload = {
-        category: generator.category,
+        category: effectiveCategory,
         count: generator.count,
         job_id: generator.job_id ? Number(generator.job_id) : null,
       }
@@ -263,8 +282,9 @@ const CompanyQuiz = () => {
           ...current,
         ]
       })
-      setCategoryFilter(generator.category)
-      const sourceLabel = res.data.source === 'openai' ? 'OpenAI' : 'fallback bank'
+      // Ensure all categories (e.g. Communication, Teamwork) remain visible simultaneously!
+      setCategoryFilter('all')
+      const sourceLabel = res.data.source === 'openai' ? 'OpenAI' : 'assessment bank'
       toast.success(res.data.message || `${generatedQuestions.length} questions generated from ${sourceLabel}`)
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to generate quiz questions')
@@ -343,12 +363,12 @@ const CompanyQuiz = () => {
                 </p>
               </div>
             </div>
-            <div className="grid sm:grid-cols-[minmax(160px,1.2fr)_minmax(140px,1fr)_130px_auto] gap-2 xl:w-[780px]">
+            <div className="flex flex-wrap items-center gap-2 xl:w-auto">
               <select
                 name="job_id"
                 value={generator.job_id}
                 onChange={handleGeneratorChange}
-                className="h-11 rounded-xl border border-gray-200 bg-white px-3 text-sm font-semibold text-gray-700 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
+                className="h-11 rounded-xl border border-gray-200 bg-white px-3 text-sm font-semibold text-gray-700 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 min-w-[150px]"
               >
                 <option value="">🏢 General (All Jobs)</option>
                 {jobs.map((job) => (
@@ -361,14 +381,28 @@ const CompanyQuiz = () => {
                 name="category"
                 value={generator.category}
                 onChange={handleGeneratorChange}
-                className="h-11 rounded-xl border border-gray-200 bg-white px-3 text-sm font-semibold text-gray-700 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
+                className="h-11 rounded-xl border border-gray-200 bg-white px-3 text-sm font-semibold text-gray-700 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 min-w-[150px]"
               >
                 {formCategories.map((category) => (
                   <option key={category} value={category}>
                     {category}
                   </option>
                 ))}
+                <option value="__custom__">➕ Custom Category...</option>
               </select>
+
+              {generator.category === '__custom__' && (
+                <input
+                  type="text"
+                  name="customCategory"
+                  value={generator.customCategory || ''}
+                  onChange={handleGeneratorChange}
+                  placeholder="Enter category name..."
+                  className="h-11 rounded-xl border border-indigo-300 bg-indigo-50/20 px-3 text-sm font-semibold text-indigo-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 min-w-[180px]"
+                  autoFocus
+                />
+              )}
+
               <select
                 name="count"
                 value={generator.count}
@@ -386,7 +420,7 @@ const CompanyQuiz = () => {
                 type="button"
                 disabled={generating}
                 onClick={generateQuestions}
-                className="h-11 px-4 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 disabled:opacity-70 flex items-center justify-center gap-2"
+                className="h-11 px-4 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700 disabled:opacity-70 flex items-center justify-center gap-2 shrink-0"
               >
                 {generating ? (
                   <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
@@ -439,18 +473,41 @@ const CompanyQuiz = () => {
 
               <div>
                 <label className="text-sm font-semibold text-gray-700 mb-1.5 block">Category</label>
-                <select
-                  name="category"
-                  value={form.category}
-                  onChange={handleFieldChange}
-                  className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
-                >
-                  {formCategories.map((category) => (
-                    <option key={category} value={category}>
-                      {category}
-                    </option>
-                  ))}
-                </select>
+                <div className="space-y-2">
+                  <select
+                    name="categorySelect"
+                    value={isCustomCategoryForm ? '__custom__' : form.category}
+                    onChange={(e) => {
+                      if (e.target.value === '__custom__') {
+                        setIsCustomCategoryForm(true)
+                        setForm((c) => ({ ...c, category: '' }))
+                      } else {
+                        setIsCustomCategoryForm(false)
+                        setForm((c) => ({ ...c, category: e.target.value }))
+                      }
+                    }}
+                    className="w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
+                  >
+                    {formCategories.map((category) => (
+                      <option key={category} value={category}>
+                        {category}
+                      </option>
+                    ))}
+                    <option value="__custom__">➕ Add Custom Category...</option>
+                  </select>
+
+                  {isCustomCategoryForm && (
+                    <input
+                      type="text"
+                      name="category"
+                      value={form.category}
+                      onChange={handleFieldChange}
+                      placeholder="Type custom category name (e.g. Work Ethic, Technical Aptitude)..."
+                      className="w-full rounded-xl border border-indigo-300 bg-indigo-50/20 px-4 py-2.5 text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100 font-medium"
+                      autoFocus
+                    />
+                  )}
+                </div>
               </div>
 
               <div>
@@ -560,11 +617,16 @@ const CompanyQuiz = () => {
                   onChange={(event) => setCategoryFilter(event.target.value)}
                   className="h-12 rounded-xl border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-700 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100"
                 >
-                  {categories.map((category) => (
-                    <option key={category} value={category}>
-                      {category === 'all' ? 'All categories' : category}
-                    </option>
-                  ))}
+                  {categories.map((category) => {
+                    const count = category === 'all'
+                      ? questions.length
+                      : questions.filter((q) => q.category === category).length
+                    return (
+                      <option key={category} value={category}>
+                        {category === 'all' ? `All categories (${count})` : `${category} (${count})`}
+                      </option>
+                    )
+                  })}
                 </select>
               </div>
             </div>

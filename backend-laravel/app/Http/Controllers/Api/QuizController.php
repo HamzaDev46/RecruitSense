@@ -335,7 +335,33 @@ class QuizController extends Controller
 
         if ($hasStaleOrMismatch) {
             $takeCount = min($pool->count(), 5);
-            $selected = $pool->shuffle()->take($takeCount);
+
+            // Balanced sampling: if company has multiple categories, ensure questions from all categories are included
+            $byCategory = $pool->groupBy('category');
+            if ($byCategory->count() > 1) {
+                $selected = collect();
+                $shuffledGroups = $byCategory->map(fn($group) => $group->shuffle());
+
+                while ($selected->count() < $takeCount) {
+                    $addedAny = false;
+                    foreach ($shuffledGroups as $cat => $group) {
+                        if ($selected->count() >= $takeCount) {
+                            break;
+                        }
+                        $q = $group->shift();
+                        if ($q) {
+                            $selected->push($q);
+                            $addedAny = true;
+                        }
+                    }
+                    if (!$addedAny) {
+                        break;
+                    }
+                }
+                $selected = $selected->shuffle();
+            } else {
+                $selected = $pool->shuffle()->take($takeCount);
+            }
 
             $application->assigned_quiz_question_ids = $selected->pluck('id')->values()->all();
             $application->save();
