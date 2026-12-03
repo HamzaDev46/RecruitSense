@@ -437,6 +437,49 @@ class BahriaUniversityJobsSeeder extends Seeder
         $totalApplications = 0;
 
         foreach ($jobDefinitions as $jobKey => $jobData) {
+            $rubricConfig = match ($jobKey) {
+                'lab' => [
+                    'min_education' => 'bachelor',
+                    'weight_skills' => 35,
+                    'weight_education' => 25,
+                    'weight_experience' => 20,
+                    'weight_quiz' => 20,
+                    'strict_education' => true,
+                ],
+                'multimedia' => [
+                    'min_education' => 'matric',
+                    'weight_skills' => 45,
+                    'weight_education' => 15,
+                    'weight_experience' => 25,
+                    'weight_quiz' => 15,
+                    'strict_education' => true,
+                ],
+                'mali' => [
+                    'min_education' => 'matric',
+                    'weight_skills' => 40,
+                    'weight_education' => 15,
+                    'weight_experience' => 30,
+                    'weight_quiz' => 15,
+                    'strict_education' => true,
+                ],
+                'sweeper' => [
+                    'min_education' => 'none',
+                    'weight_skills' => 45,
+                    'weight_education' => 5,
+                    'weight_experience' => 30,
+                    'weight_quiz' => 20,
+                    'strict_education' => false,
+                ],
+                default => [
+                    'min_education' => 'bachelor',
+                    'weight_skills' => 35,
+                    'weight_education' => 25,
+                    'weight_experience' => 20,
+                    'weight_quiz' => 20,
+                    'strict_education' => true,
+                ],
+            };
+
             $posting = JobPosting::updateOrCreate(
                 [
                     'company_id' => $bahriaCompany->id,
@@ -454,17 +497,12 @@ class BahriaUniversityJobsSeeder extends Seeder
                     'salary_currency' => $jobData['salary_currency'],
                     'application_deadline' => $jobData['application_deadline'],
                     'status' => $jobData['status'],
-                    'min_education' => match ($jobKey) {
-                        'mali' => 'matric',
-                        'naib' => 'none',
-                        'assistant_director' => 'master',
-                        default => 'bachelor',
-                    },
-                    'weight_skills' => 35,
-                    'weight_education' => 25,
-                    'weight_experience' => 20,
-                    'weight_quiz' => 20,
-                    'strict_education' => true,
+                    'min_education' => $rubricConfig['min_education'],
+                    'weight_skills' => $rubricConfig['weight_skills'],
+                    'weight_education' => $rubricConfig['weight_education'],
+                    'weight_experience' => $rubricConfig['weight_experience'],
+                    'weight_quiz' => $rubricConfig['weight_quiz'],
+                    'strict_education' => $rubricConfig['strict_education'],
                 ]
             );
 
@@ -526,9 +564,9 @@ class BahriaUniversityJobsSeeder extends Seeder
                 $eduScore = $eduEval['score'];
                 $isBelowEdu = $eduEval['is_below_minimum'];
 
-                // Calculate weighted rubric score
+                // Calculate weighted rubric score (skill_gap_score = positive Skill Match % aligned with FastAPI)
                 $simScore = (float) ($candidateInfo['score'] ?? 85);
-                $skillGapScore = max(5, 100 - $simScore - rand(0, 5));
+                $skillGapScore = round(min(98.0, max(55.0, $simScore - rand(1, 4))), 2);
                 $softSkillScore = rand(80, 95);
 
                 $rubric = \App\Services\EducationScorer::calculateRubricScore(
