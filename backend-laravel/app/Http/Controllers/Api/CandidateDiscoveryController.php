@@ -39,9 +39,9 @@ class CandidateDiscoveryController extends Controller
             ->with(['jobSeeker.experiences', 'jobSeeker.resume'])
             ->when(!empty($blockedIds), fn ($q) => $q->whereNotIn('id', $blockedIds));
 
-        // Keyword Search
+        // Keyword Search (escape LIKE wildcards to prevent pattern abuse)
         if ($search !== '') {
-            $like = '%' . $search . '%';
+            $like = '%' . addcslashes($search, '%_\\') . '%';
             $query->where(function ($q) use ($like) {
                 $q->where('name', 'like', $like)
                     ->orWhere('email', 'like', $like)
@@ -58,7 +58,7 @@ class CandidateDiscoveryController extends Controller
 
         // Skill Filter
         if ($skillFilter !== '' && $skillFilter !== 'all') {
-            $skillLike = '%' . $skillFilter . '%';
+            $skillLike = '%' . addcslashes($skillFilter, '%_\\') . '%';
             $query->whereHas('jobSeeker', function ($q) use ($skillLike) {
                 $q->where('skills', 'like', $skillLike);
             });
@@ -66,7 +66,7 @@ class CandidateDiscoveryController extends Controller
 
         // Location Filter
         if ($locationFilter !== '' && $locationFilter !== 'all') {
-            $locLike = '%' . $locationFilter . '%';
+            $locLike = '%' . addcslashes($locationFilter, '%_\\') . '%';
             $query->whereHas('jobSeeker', function ($q) use ($locLike) {
                 $q->where('location', 'like', $locLike);
             });

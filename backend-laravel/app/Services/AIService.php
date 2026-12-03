@@ -9,10 +9,21 @@ use Illuminate\Support\Facades\Storage;
 class AIService
 {
     protected string $baseUrl;
+    protected ?string $secret;
 
     public function __construct()
     {
         $this->baseUrl = config('services.ai.url', config('services.flask.url', 'http://127.0.0.1:5000'));
+        $this->secret = config('services.ai.secret');
+    }
+
+    private function client(int $timeout = 30)
+    {
+        $http = Http::timeout($timeout);
+        if (!empty($this->secret)) {
+            $http = $http->withHeaders(['X-AI-Secret' => $this->secret]);
+        }
+        return $http;
     }
 
     /**
@@ -29,7 +40,7 @@ class AIService
 
             $fileContents = $disk->get($resumePath);
 
-            $response = Http::timeout(30)->attach(
+            $response = $this->client(30)->attach(
                 'resume',
                 $fileContents,
                 'resume.pdf'
@@ -62,7 +73,7 @@ class AIService
 
             $fileContents = $disk->get($resumePath);
 
-            $response = Http::timeout(45)->attach(
+            $response = $this->client(45)->attach(
                 'resume',
                 $fileContents,
                 'resume.pdf'
@@ -98,7 +109,7 @@ class AIService
 
             $fileContents = $disk->get($resumePath);
 
-            $response = Http::timeout(45)->attach(
+            $response = $this->client(45)->attach(
                 'resume',
                 $fileContents,
                 'resume.pdf'
@@ -125,7 +136,7 @@ class AIService
     public function askResume(string $question, string $resumeId): array
     {
         try {
-            $response = Http::timeout(60)->post($this->baseUrl . '/rag/query', [
+            $response = $this->client(60)->post($this->baseUrl . '/rag/query', [
                 'question' => $question,
                 'resume_id' => $resumeId,
             ]);
@@ -161,7 +172,7 @@ class AIService
                 $payload['required_skills'] = $requiredSkills;
             }
 
-            $response = Http::timeout(30)->post($this->baseUrl . '/generate-quiz', $payload);
+            $response = $this->client(30)->post($this->baseUrl . '/generate-quiz', $payload);
 
             if ($response->successful()) {
                 return $response->json();

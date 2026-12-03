@@ -1,10 +1,11 @@
+import hmac
 import os
 from dotenv import load_dotenv
 
 load_dotenv()
 
 import uvicorn
-from fastapi import FastAPI, status
+from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -20,14 +21,44 @@ app = FastAPI(
     redoc_url="/redoc"
 )
 
-# Enable CORS for frontend and cross-origin access
+# Strict CORS policy (explicit origins, no wildcard + credentials)
+default_origins = [
+    "https://recruitsense.online",
+    "https://www.recruitsense.online",
+    "https://recruit-sense-oyqm.vercel.app",
+    "https://recruitsense-gdox.onrender.com",
+    "http://localhost:5173",
+    "http://127.0.0.1:8000",
+]
+extra_origins = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()]
+allowed_origins = list(dict.fromkeys(default_origins + extra_origins))
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=allowed_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "Authorization", "X-AI-Secret"],
 )
+
+
+@app.middleware("http")
+async def security_and_auth_middleware(request: Request, call_next):
+    # Enforce shared secret between Laravel and FastAPI when AI_SERVICE_SECRET is configured
+    expected_secret = os.getenv("AI_SERVICE_SECRET", "").strip()
+    if expected_secret and request.url.path not in ("/", "/health") and request.method != "OPTIONS":
+        provided_secret = request.headers.get("X-AI-Secret", "").strip()
+        if not hmac.compare_digest(provided_secret, expected_secret):
+            return JSONResponse(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                content={"error": "Unauthorized internal service request"}
+            )
+
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
 
 # Mount APIRouters
 app.include_router(resume_router)

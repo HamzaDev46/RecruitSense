@@ -40,7 +40,8 @@ class GlobalSearchController extends Controller
             ]);
         }
 
-        $likeTerm = '%' . $term . '%';
+        $escapedTerm = addcslashes($term, '%_\\');
+        $likeTerm = '%' . $escapedTerm . '%';
         $connectedIds = $this->acceptedConnectionUserIds($user->id);
         $blockedIds = UserBlock::blockedUserIdsFor($user->id);
 

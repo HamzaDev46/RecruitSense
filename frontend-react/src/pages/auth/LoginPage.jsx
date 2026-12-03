@@ -15,7 +15,6 @@ const LoginPage = () => {
   const [isEnteringPassword, setIsEnteringPassword] = useState(false)
   const [form, setForm] = useState({ email: '', password: '' })
   const [unverifiedEmail, setUnverifiedEmail] = useState(null)
-  const [directVerifyUrl, setDirectVerifyUrl] = useState('')
   const [resending, setResending] = useState(false)
 
   const isPasswordActive = Boolean(isEnteringPassword || (form.password && form.password.length > 0))
@@ -40,7 +39,6 @@ const LoginPage = () => {
     e.preventDefault()
     setLoading(true)
     setUnverifiedEmail(null)
-    setDirectVerifyUrl('')
     try {
       const res = await api.post('/login', form)
       const { token, user } = res.data
@@ -48,9 +46,6 @@ const LoginPage = () => {
     } catch (err) {
       if (err.response?.data?.requires_verification) {
         setUnverifiedEmail(err.response?.data?.email || form.email)
-        if (err.response?.data?.verify_url) {
-          setDirectVerifyUrl(err.response?.data?.verify_url)
-        }
       }
       const errors = err.response?.data?.errors
       if (errors) {
@@ -68,10 +63,7 @@ const LoginPage = () => {
     setResending(true)
     try {
       const res = await api.post('/resend-verification', { email: unverifiedEmail })
-      if (res.data?.verify_url) {
-        setDirectVerifyUrl(res.data.verify_url)
-      }
-      toast.success(res.data.message || 'Activation link generated!')
+      toast.success(res.data.message || 'Activation link sent!')
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not resend email.')
     } finally {

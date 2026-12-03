@@ -28,141 +28,115 @@ use App\Http\Controllers\Api\AdminController;
 Route::get('/health', function () {
     try {
         \Illuminate\Support\Facades\DB::connection()->getPdo();
-        $tables = \Illuminate\Support\Facades\DB::select('SHOW TABLES');
-        return response()->json([
+        $payload = [
             'status' => 'healthy',
             'database' => 'connected',
-            'tables_count' => count($tables),
-            'app_key' => !empty(config('app.key')),
-        ]);
+        ];
+        if (app()->environment('local')) {
+            $tables = \Illuminate\Support\Facades\DB::select('SHOW TABLES');
+            $payload['tables_count'] = count($tables);
+            $payload['app_key'] = !empty(config('app.key'));
+        }
+        return response()->json($payload);
     } catch (\Throwable $e) {
         return response()->json([
             'status' => 'database_error',
-            'error' => $e->getMessage(),
-            'app_key' => !empty(config('app.key')),
+            ...(app()->environment('local') ? ['error' => $e->getMessage()] : []),
         ], 500);
     }
 });
 
-Route::get('/migrate-run', function () {
-    try {
-        \Illuminate\Support\Facades\Artisan::call('migrate --force');
-        return response()->json([
-            'status' => 'migrated',
-            'output' => \Illuminate\Support\Facades\Artisan::output(),
-        ]);
-    } catch (\Throwable $e) {
-        return response()->json([
-            'error' => $e->getMessage(),
-        ], 500);
-    }
-});
-
-Route::get('/seed-bahria', function () {
-    try {
-        \Illuminate\Support\Facades\Artisan::call('recruitsense:seed-bahria');
-        return response()->json([
-            'status' => 'success',
-            'message' => 'Bahria University (Islamabad Campus), 4 jobs (Lab Assistant, Multimedia Operator, Mali, Sweeper), and 33 verified candidate accounts with exact CV names and PDF files seeded successfully!',
-            'company_login' => [
-                'email' => 'hr.islamabad@bahria.edu.pk',
-                'password' => 'Bahria@2026',
-            ],
-            'jobs' => [
-                'Lab Assistant' => '6 applications with verified CVs',
-                'Multimedia Operator' => '17 applications with verified CVs',
-                'Mali' => '5 applications with verified CVs',
-                'Sweeper' => '5 applications with verified CVs',
-            ],
-            'total_applications' => 33,
-            'output' => \Illuminate\Support\Facades\Artisan::output(),
-        ]);
-    } catch (\Throwable $e) {
-        return response()->json([
-            'status' => 'error',
-            'message' => $e->getMessage(),
-        ], 500);
-    }
-});
-
-
-
-
-Route::get('/test-mail-diagnostic', function (Request $request) {
-    $email = $request->query('email', config('mail.from.address', 'hamzazahoor4556@gmail.com'));
-    
-    // Check direct network connectivity from server to Gmail ports
-    $socket465 = @fsockopen('smtp.gmail.com', 465, $errno465, $errstr465, 4);
-    $canConnect465 = is_resource($socket465);
-    if ($canConnect465) { fclose($socket465); }
-
-    $socket587 = @fsockopen('smtp.gmail.com', 587, $errno587, $errstr587, 4);
-    $canConnect587 = is_resource($socket587);
-    if ($canConnect587) { fclose($socket587); }
-
-    // Dynamic config overrides from query if provided
-    if ($request->has('port')) {
-        config(['mail.mailers.smtp.port' => (int) $request->query('port')]);
-    }
-    if ($request->has('encryption')) {
-        config(['mail.mailers.smtp.encryption' => $request->query('encryption')]);
-    }
-
-    try {
-        $user = \App\Models\User::where('email', $email)->first();
-        if (!$user) {
-            $user = new \App\Models\User(['name' => 'Diagnostic Test User', 'email' => $email, 'role' => 'jobseeker']);
+// Admin-only maintenance & diagnostic endpoints (strictly protected behind Sanctum + Admin role)
+Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/migrate-run', function (Request $request) {
+        if ($request->user()?->role !== 'admin') {
+            return response()->json(['message' => 'Unauthorized'], 403);
         }
-        $verifyUrl = \App\Http\Controllers\Api\AuthController::generateVerificationUrl($user);
+        try {
+            \Illuminate\Support\Facades\Artisan::call('migrate --force');
+            return response()->json([
+                'status' => 'migrated',
+                'output' => \Illuminate\Support\Facades\Artisan::output(),
+            ]);
+        } catch (\Throwable $e) {
+            return response()->json(['error' => 'Migration failed'], 500);
+        }
+    });
 
-        // Test delivery via CloudEmailService (Brevo HTTPS -> Resend HTTPS -> SMTP Fallback)
-        $sent = \App\Services\CloudEmailService::sendVerification($user, $verifyUrl);
+    Route::get('/seed-bahria', function (Request $request) {
+        if ($request->user()?->role !== 'admin') {
+            return response()->json(['message' => 'Unauthorized'], 403);
+        }
+        try {
+            \Illuminate\Support\Facades\Artisan::call('recruitsense:seed-bahria');
+            return response()->json([
+                'status' => 'success',
+                'message' => 'Bahria University (Islamabad Campus), 4 jobs (Lab Assistant, Multimedia Operator, Mali, Sweeper), and 33 verified candidate applications seeded successfully!',
+                'jobs' => [
+                    'Lab Assistant' => '6 applications with verified CVs',
+                    'Multimedia Operator' => '17 applications with verified CVs',
+                    'Mali' => '5 applications with verified CVs',
+                    'Sweeper' => '5 applications with verified CVs',
+                ],
+                'total_applications' => 33,
+            ]);
+        } catch (\Throwable $e) {
+            return response()->json(['status' => 'error', 'message' => 'Seeder execution failed'], 500);
+        }
+    });
 
-        $brevoKey = config('services.brevo.key', env('BREVO_API_KEY'));
-        $resendKey = config('services.resend.key', env('RESEND_API_KEY'));
+    Route::get('/test-mail-diagnostic', function (Request $request) {
+        if ($request->user()?->role !== 'admin') {
+            return response()->json(['message' => 'Unauthorized'], 403);
+        }
+        $email = $request->query('email', $request->user()->email);
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return response()->json(['message' => 'Invalid email parameter'], 422);
+        }
 
-        return response()->json([
-            'status' => $sent ? 'success' : 'failed',
-            'message' => $sent ? 'Email delivered successfully!' : 'Could not deliver email through any provider. Check laravel.log.',
-            'sent_to' => $email,
-            'verify_url' => $verifyUrl,
-            'providers' => [
-                'brevo_configured' => !empty($brevoKey),
-                'resend_configured' => !empty($resendKey),
-                'smtp_host' => config('mail.mailers.smtp.host'),
-                'smtp_port' => config('mail.mailers.smtp.port'),
-                'smtp_encryption' => config('mail.mailers.smtp.encryption'),
-                'smtp_username' => config('mail.mailers.smtp.username'),
-            ],
-            'network_tests' => [
-                'smtp_gmail_465' => $canConnect465 ? 'OPEN' : "BLOCKED ($errstr465)",
-                'smtp_gmail_587' => $canConnect587 ? 'OPEN' : "BLOCKED ($errstr587)",
-            ]
-        ], $sent ? 200 : 500);
-    } catch (\Throwable $e) {
-        return response()->json([
-            'status' => 'error',
-            'message' => $e->getMessage(),
-            'mailer' => config('mail.default'),
-            'network_tests' => [
-                'smtp_gmail_465' => $canConnect465 ? 'OPEN' : "BLOCKED ($errstr465)",
-                'smtp_gmail_587' => $canConnect587 ? 'OPEN' : "BLOCKED ($errstr587)",
-            ]
-        ], 500);
-    }
+        $socket465 = @fsockopen('smtp.gmail.com', 465, $errno465, $errstr465, 4);
+        $canConnect465 = is_resource($socket465);
+        if ($canConnect465) { fclose($socket465); }
+
+        $socket587 = @fsockopen('smtp.gmail.com', 587, $errno587, $errstr587, 4);
+        $canConnect587 = is_resource($socket587);
+        if ($canConnect587) { fclose($socket587); }
+
+        try {
+            $user = \App\Models\User::where('email', $email)->first()
+                ?: new \App\Models\User(['name' => 'Diagnostic Test User', 'email' => $email, 'role' => 'jobseeker']);
+            $verifyUrl = \App\Http\Controllers\Api\AuthController::generateVerificationUrl($user);
+            $sent = \App\Services\CloudEmailService::sendVerification($user, $verifyUrl);
+
+            return response()->json([
+                'status' => $sent ? 'success' : 'failed',
+                'message' => $sent ? 'Diagnostic email dispatched successfully!' : 'Could not deliver email through any provider.',
+                'providers' => [
+                    'brevo_configured' => !empty(config('services.brevo.key')),
+                    'resend_configured' => !empty(config('services.resend.key')),
+                ],
+                'network_tests' => [
+                    'smtp_gmail_465' => $canConnect465 ? 'OPEN' : 'BLOCKED',
+                    'smtp_gmail_587' => $canConnect587 ? 'OPEN' : 'BLOCKED',
+                ],
+            ], $sent ? 200 : 500);
+        } catch (\Throwable $e) {
+            return response()->json(['status' => 'error', 'message' => 'Mail diagnostic failed'], 500);
+        }
+    });
 });
 
 Route::get('/user', function (Request $request) {
     return $request->user();
 })->middleware('auth:sanctum');
 
-Route::post('/register', [AuthController::class, 'register']);
-Route::post('/verify-email', [AuthController::class, 'verifyEmail']);
-Route::post('/resend-verification', [AuthController::class, 'resendVerification']);
-Route::post('/login', [AuthController::class, 'login']);
-Route::post('/forgot-password', [AuthController::class, 'forgotPassword']);
-Route::post('/reset-password', [AuthController::class, 'resetPassword']);
-Route::post('/auth/google', [AuthController::class, 'googleAuth']);
+Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:auth-register');
+Route::post('/verify-email', [AuthController::class, 'verifyEmail'])->middleware('throttle:auth-verify');
+Route::post('/resend-verification', [AuthController::class, 'resendVerification'])->middleware('throttle:auth-recovery');
+Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:auth-login');
+Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:auth-recovery');
+Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:auth-recovery');
+Route::post('/auth/google', [AuthController::class, 'googleAuth'])->middleware('throttle:auth-verify');
 
 // Public job routes — job seekers can browse without login
 Route::get('/jobs', [JobPostingController::class, 'index']);

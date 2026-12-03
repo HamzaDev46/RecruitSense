@@ -23,29 +23,49 @@ use Illuminate\Support\Str;
 class AuthController extends Controller
 {
     /**
+     * Resolve frontend origin strictly against a trusted whitelist to prevent Origin/Referer spoofing.
+     */
+    private static function resolveTrustedFrontendUrl(): string
+    {
+        $configured = rtrim((string) config('services.frontend.url', 'https://recruitsense.online'), '/');
+        if (empty($configured)) {
+            $configured = 'https://recruitsense.online';
+        }
+
+        $trustedHosts = array_filter([
+            parse_url($configured, PHP_URL_HOST),
+            'recruitsense.online',
+            'www.recruitsense.online',
+            'recruit-sense-oyqm.vercel.app',
+        ]);
+
+        if (app()->environment('local')) {
+            $trustedHosts[] = 'localhost';
+            $trustedHosts[] = '127.0.0.1';
+        }
+
+        $origin = request()?->header('Origin') ?: request()?->header('Referer');
+        if (!empty($origin)) {
+            $parsed = parse_url($origin);
+            $scheme = strtolower((string) ($parsed['scheme'] ?? ''));
+            $host = strtolower((string) ($parsed['host'] ?? ''));
+
+            if (in_array($scheme, ['http', 'https'], true) && in_array($host, array_map('strtolower', $trustedHosts), true)) {
+                $port = !empty($parsed['port']) ? ':' . (int) $parsed['port'] : '';
+                return "{$scheme}://{$host}{$port}";
+            }
+        }
+
+        return $configured;
+    }
+
+    /**
      * Generate secure activation verification URL for user.
      */
     public static function generateVerificationUrl(User $user): string
     {
         $hash = hash_hmac('sha256', $user->id . '|' . $user->email . '|' . ($user->created_at?->timestamp ?? 0), config('app.key'));
-        
-        $frontendUrl = null;
-        $origin = request()?->header('Origin') ?: request()?->header('Referer');
-        if (!empty($origin)) {
-            $parsed = parse_url($origin);
-            if (!empty($parsed['scheme']) && !empty($parsed['host'])) {
-                $port = !empty($parsed['port']) ? ':' . $parsed['port'] : '';
-                $frontendUrl = "{$parsed['scheme']}://{$parsed['host']}{$port}";
-            }
-        }
-
-        if (empty($frontendUrl)) {
-            $frontendUrl = rtrim((string) config('services.frontend.url', 'https://recruitsense.online'), '/');
-        }
-
-        if (empty($frontendUrl)) {
-            $frontendUrl = 'https://recruitsense.online';
-        }
+        $frontendUrl = self::resolveTrustedFrontendUrl();
 
         return "{$frontendUrl}/verify-email?id={$user->id}&email=" . urlencode($user->email) . "&token={$hash}";
     }
@@ -259,22 +279,7 @@ class AuthController extends Controller
 
         if ($user) {
             $token = Password::broker()->createToken($user);
-            
-            $frontendUrl = null;
-            $origin = request()?->header('Origin') ?: request()?->header('Referer');
-            if (!empty($origin)) {
-                $parsed = parse_url($origin);
-                if (!empty($parsed['scheme']) && !empty($parsed['host'])) {
-                    $port = !empty($parsed['port']) ? ':' . $parsed['port'] : '';
-                    $frontendUrl = "{$parsed['scheme']}://{$parsed['host']}{$port}";
-                }
-            }
-            if (empty($frontendUrl)) {
-                $frontendUrl = rtrim((string) config('services.frontend.url', 'https://recruitsense.online'), '/');
-            }
-            if (empty($frontendUrl)) {
-                $frontendUrl = 'https://recruitsense.online';
-            }
+            $frontendUrl = self::resolveTrustedFrontendUrl();
             $resetUrl = $frontendUrl . '/reset-password?token=' . urlencode($token) . '&email=' . urlencode($user->email);
 
             \App\Services\CloudEmailService::sendPasswordReset($user, $resetUrl);
@@ -468,12 +473,10 @@ class AuthController extends Controller
                 // If verification is not required by admin (e.g. cloud hosting where SMTP is blocked), auto-verify
                 $user->forceFill(['email_verified_at' => now(), 'account_status' => 'active'])->save();
             } else {
-                $verifyUrl = self::generateVerificationUrl($user);
                 return response()->json([
-                    'message' => 'Your email address is not verified yet. Please check your inbox or click the activation link.',
+                    'message' => 'Your email address is not verified yet. Please check your inbox or click resend verification.',
                     'requires_verification' => true,
                     'email' => $user->email,
-                    'verify_url' => $verifyUrl,
                 ], 403);
             }
         }

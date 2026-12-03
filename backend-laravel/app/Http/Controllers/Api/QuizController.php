@@ -720,6 +720,15 @@ class QuizController extends Controller
             return response()->json(['message' => 'Invalid quiz question for this application'], 422);
         }
 
+        // Enforce that submitted answers match the exact questions assigned to this session (prevents payload tampering)
+        $assignedIds = $application->assigned_quiz_question_ids;
+        if (is_array($assignedIds) && !empty($assignedIds)) {
+            $unassigned = $questionIds->diff($assignedIds);
+            if ($unassigned->isNotEmpty()) {
+                return response()->json(['message' => 'Submitted questions do not match your assigned assessment session'], 422);
+            }
+        }
+
         $totalCorrect = 0;
         $totalQuestions = $answers->count();
 
