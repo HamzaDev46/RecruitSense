@@ -70,6 +70,7 @@ class Application extends Model
         'offer_start_date', 'offer_notes', 'offer_sent_at', 'hired_at',
         'education_score', 'experience_score', 'candidate_education_level',
         'education_match_status', 'assigned_quiz_question_ids',
+        'quiz_started_at', 'quiz_tab_switches', 'quiz_auto_submitted', 'quiz_proctoring_status',
     ];
 
     protected $casts = [
@@ -84,6 +85,9 @@ class Application extends Model
         'education_score' => 'float',
         'experience_score' => 'float',
         'assigned_quiz_question_ids' => 'array',
+        'quiz_started_at' => 'datetime',
+        'quiz_tab_switches' => 'integer',
+        'quiz_auto_submitted' => 'boolean',
     ];
 
     public function jobSeeker(): BelongsTo

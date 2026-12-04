@@ -33,6 +33,7 @@ class Company extends Model
         'notify_quiz_results',
         'notify_post_activity',
         'quiz_sample_size',
+        'quiz_time_limit_minutes',
     ];
 
     protected $casts = [
@@ -42,6 +43,7 @@ class Company extends Model
         'notify_quiz_results' => 'boolean',
         'notify_post_activity' => 'boolean',
         'quiz_sample_size' => 'integer',
+        'quiz_time_limit_minutes' => 'integer',
     ];
 
     protected $appends = ['logo_url', 'cover_image_url'];

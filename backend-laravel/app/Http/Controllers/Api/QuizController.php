@@ -329,16 +329,22 @@ class QuizController extends Controller
         }
 
         $sampleSize = 10;
+        $timeLimitMinutes = 10;
         try {
             if (isset($user->company->quiz_sample_size) && (int) $user->company->quiz_sample_size > 0) {
                 $sampleSize = (int) $user->company->quiz_sample_size;
             }
+            if (isset($user->company->quiz_time_limit_minutes) && (int) $user->company->quiz_time_limit_minutes > 0) {
+                $timeLimitMinutes = (int) $user->company->quiz_time_limit_minutes;
+            }
         } catch (\Throwable $e) {
             $sampleSize = 10;
+            $timeLimitMinutes = 10;
         }
 
         return response()->json([
             'quiz_sample_size' => $sampleSize,
+            'quiz_time_limit_minutes' => $timeLimitMinutes,
         ]);
     }
 
@@ -354,7 +360,8 @@ class QuizController extends Controller
         }
 
         $validator = Validator::make($request->all(), [
-            'quiz_sample_size' => 'required|integer|min:3|max:50',
+            'quiz_sample_size' => 'sometimes|integer|min:3|max:50',
+            'quiz_time_limit_minutes' => 'sometimes|integer|min:1|max:120',
         ]);
 
         if ($validator->fails()) {
@@ -362,9 +369,16 @@ class QuizController extends Controller
         }
 
         $company = $user->company;
-        $size = (int) $request->input('quiz_sample_size');
+        $size = (int) ($request->has('quiz_sample_size') ? $request->input('quiz_sample_size') : ($company->quiz_sample_size ?? 10));
+        $timeLimit = (int) ($request->has('quiz_time_limit_minutes') ? $request->input('quiz_time_limit_minutes') : ($company->quiz_time_limit_minutes ?? 10));
+
         try {
-            $company->quiz_sample_size = $size;
+            if ($request->has('quiz_sample_size')) {
+                $company->quiz_sample_size = $size;
+            }
+            if ($request->has('quiz_time_limit_minutes')) {
+                $company->quiz_time_limit_minutes = $timeLimit;
+            }
             $company->save();
         } catch (\Throwable $e) {
             // In case database migration not yet run on live DB, avoid crashing
@@ -373,6 +387,7 @@ class QuizController extends Controller
         return response()->json([
             'message' => 'Quiz assessment settings updated',
             'quiz_sample_size' => $size,
+            'quiz_time_limit_minutes' => $timeLimit,
         ]);
     }
 
@@ -394,7 +409,7 @@ class QuizController extends Controller
             return response()->json(['message' => 'Unauthorized for this application'], 403);
         }
 
-        if ($application->quizResponses()->exists()) {
+        if ($application->quizResponses()->exists() || !empty($application->quiz_proctoring_status) || !empty($application->quiz_auto_submitted)) {
             return response()->json(['message' => 'Quiz already submitted for this application'], 409);
         }
 
@@ -494,7 +509,88 @@ class QuizController extends Controller
             ];
         });
 
-        return response()->json($formatted);
+        // Record server-side quiz start timestamp & calculate remaining timer seconds
+        $timeLimitMinutes = 10;
+        try {
+            if (isset($job->company->quiz_time_limit_minutes) && (int) $job->company->quiz_time_limit_minutes > 0) {
+                $timeLimitMinutes = (int) $job->company->quiz_time_limit_minutes;
+            }
+        } catch (\Throwable $e) {
+            $timeLimitMinutes = 10;
+        }
+        $timeLimitSeconds = $timeLimitMinutes * 60;
+        $remainingSeconds = $timeLimitSeconds;
+        $startedAtIso = null;
+        $existingTabSwitches = 0;
+
+        try {
+            if (\Illuminate\Support\Facades\Schema::hasColumn('applications', 'quiz_started_at')) {
+                if (empty($application->quiz_started_at)) {
+                    $application->quiz_started_at = now();
+                    $application->save();
+                }
+                $elapsed = max(0, (int) $application->quiz_started_at->diffInSeconds(now(), false));
+                $remainingSeconds = max(0, $timeLimitSeconds - $elapsed);
+                $startedAtIso = $application->quiz_started_at->toIso8601String();
+            }
+            if (\Illuminate\Support\Facades\Schema::hasColumn('applications', 'quiz_tab_switches')) {
+                $existingTabSwitches = (int) ($application->quiz_tab_switches ?? 0);
+            }
+        } catch (\Throwable $e) {
+            // Graceful fallback if migration not yet executed
+        }
+
+        return response()->json([
+            'questions' => $formatted,
+            'time_limit_seconds' => $timeLimitSeconds,
+            'remaining_seconds' => $remainingSeconds,
+            'started_at' => $startedAtIso,
+            'max_tab_switches' => 3,
+            'tab_switches' => $existingTabSwitches,
+        ]);
+    }
+
+    /**
+     * Record a proctoring event (tab switch / new tab / focus loss) during active quiz.
+     */
+    public function recordProctorEvent(Request $request, $applicationId)
+    {
+        $user = $request->user();
+
+        if ($user->role !== 'jobseeker') {
+            return response()->json(['message' => 'Only job seekers can access this'], 403);
+        }
+
+        $application = Application::findOrFail($applicationId);
+
+        if ($application->job_seeker_id !== $user->jobSeeker->id) {
+            return response()->json(['message' => 'Unauthorized for this application'], 403);
+        }
+
+        if ($application->quizResponses()->exists() || !empty($application->quiz_proctoring_status) || !empty($application->quiz_auto_submitted)) {
+            return response()->json([
+                'tab_switches' => (int) ($application->quiz_tab_switches ?? 0),
+                'max_tab_switches' => 3,
+                'already_submitted' => true,
+            ]);
+        }
+
+        $tabSwitches = 1;
+        try {
+            if (\Illuminate\Support\Facades\Schema::hasColumn('applications', 'quiz_tab_switches')) {
+                $application->quiz_tab_switches = ((int) ($application->quiz_tab_switches ?? 0)) + 1;
+                $application->save();
+                $tabSwitches = (int) $application->quiz_tab_switches;
+            }
+        } catch (\Throwable $e) {
+            // Safe fallback
+        }
+
+        return response()->json([
+            'tab_switches' => $tabSwitches,
+            'max_tab_switches' => 3,
+            'should_auto_submit' => $tabSwitches >= 3,
+        ]);
     }
 
     /**
@@ -692,28 +788,33 @@ class QuizController extends Controller
             return response()->json(['message' => 'Unauthorized'], 403);
         }
 
-        if ($application->quizResponses()->exists()) {
+        if ($application->quizResponses()->exists() || !empty($application->quiz_proctoring_status) || !empty($application->quiz_auto_submitted)) {
             return response()->json(['message' => 'Quiz already submitted for this application'], 409);
         }
 
         $validator = Validator::make($request->all(), [
-            'answers'                      => 'required|array|min:1',
+            'answers'                      => 'present|array',
             'answers.*.question_id'        => 'required|exists:quiz_questions,id',
             'answers.*.selected_answer'    => 'required|string',
+            'tab_switches'                 => 'nullable|integer|min:0|max:100',
+            'auto_submitted'               => 'nullable|boolean',
+            'submission_reason'            => 'nullable|string|in:completed,time_expired,tab_switch_violation',
         ]);
 
         if ($validator->fails()) {
             return response()->json(['errors' => $validator->errors()], 422);
         }
 
-        $answers = collect($request->answers);
+        $answers = collect($request->input('answers', []));
         $questionIds = $answers->pluck('question_id');
 
         if ($questionIds->unique()->count() !== $questionIds->count()) {
             return response()->json(['message' => 'Each quiz question can only be answered once'], 422);
         }
 
-        $questions = QuizQuestion::whereIn('id', $questionIds->all())->get()->keyBy('id');
+        $questions = $questionIds->isNotEmpty()
+            ? QuizQuestion::whereIn('id', $questionIds->all())->get()->keyBy('id')
+            : collect();
         $companyId = $application->jobPosting->company_id;
 
         if ($questions->contains(fn ($question) => $question->company_id !== $companyId)) {
@@ -722,18 +823,49 @@ class QuizController extends Controller
 
         // Enforce that submitted answers match the exact questions assigned to this session (prevents payload tampering)
         $assignedIds = $application->assigned_quiz_question_ids;
-        if (is_array($assignedIds) && !empty($assignedIds)) {
+        if (is_array($assignedIds) && !empty($assignedIds) && $questionIds->isNotEmpty()) {
             $unassigned = $questionIds->diff($assignedIds);
             if ($unassigned->isNotEmpty()) {
                 return response()->json(['message' => 'Submitted questions do not match your assigned assessment session'], 422);
             }
         }
 
-        $totalCorrect = 0;
-        $totalQuestions = $answers->count();
+        $submissionReason = (string) $request->input('submission_reason', 'completed');
+        $tabSwitches = max((int) ($application->quiz_tab_switches ?? 0), (int) $request->input('tab_switches', 0));
+        $autoSubmitted = (bool) $request->boolean('auto_submitted', false) || $submissionReason !== 'completed';
 
-        $softSkillScore = $totalQuestions > 0
-            ? DB::transaction(function () use ($answers, $application, $questions, $totalQuestions, &$totalCorrect) {
+        if (!$autoSubmitted && $answers->isEmpty()) {
+            return response()->json(['message' => 'Please answer at least one quiz question before submitting'], 422);
+        }
+
+        // Check server-side timer deadline (allow 15s network grace)
+        $serverTimeExpired = false;
+        try {
+            $timeLimitMinutes = (int) ($application->jobPosting?->company?->quiz_time_limit_minutes ?? 10);
+            if ($timeLimitMinutes <= 0) {
+                $timeLimitMinutes = 10;
+            }
+            if (!empty($application->quiz_started_at)) {
+                $elapsed = max(0, (int) $application->quiz_started_at->diffInSeconds(now(), false));
+                if ($elapsed > ($timeLimitMinutes * 60) + 15) {
+                    $serverTimeExpired = true;
+                    $autoSubmitted = true;
+                    if ($submissionReason === 'completed') {
+                        $submissionReason = 'time_expired';
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            // Safe fallback
+        }
+
+        $totalCorrect = 0;
+        $totalAnswered = $answers->count();
+        // Grade against full assigned question count so letting timer expire early cannot inflate percentage
+        $totalExpectedQuestions = max(is_array($assignedIds) ? count($assignedIds) : 0, $totalAnswered);
+
+        $softSkillScore = ($totalExpectedQuestions > 0 && $totalAnswered > 0)
+            ? DB::transaction(function () use ($answers, $application, $questions, $totalExpectedQuestions, &$totalCorrect) {
                 foreach ($answers as $answer) {
                     $question = $questions->get($answer['question_id']);
                     $isCorrect = trim((string) $question->correct_answer) === trim((string) $answer['selected_answer']);
@@ -750,9 +882,18 @@ class QuizController extends Controller
                     ]);
                 }
 
-                return round(($totalCorrect / $totalQuestions) * 100, 2);
+                return round(($totalCorrect / $totalExpectedQuestions) * 100, 2);
             })
-            : 0;
+            : 0.0;
+
+        $proctoringStatus = 'clean';
+        if ($tabSwitches >= 3 || $submissionReason === 'tab_switch_violation') {
+            $proctoringStatus = 'flagged_tab_switch';
+        } elseif ($submissionReason === 'time_expired' || $serverTimeExpired) {
+            $proctoringStatus = 'time_expired';
+        } elseif ($tabSwitches > 0) {
+            $proctoringStatus = 'warning';
+        }
 
         // Recalculate final score using company's multi-factor rubric policy (Skills, Education, Experience, Quiz)
         $job = $application->jobPosting;
@@ -776,12 +917,25 @@ class QuizController extends Controller
 
         $application->soft_skill_score = $softSkillScore;
         $application->final_score = $finalScore;
+        try {
+            if (\Illuminate\Support\Facades\Schema::hasColumn('applications', 'quiz_tab_switches')) {
+                $application->quiz_tab_switches = $tabSwitches;
+                $application->quiz_auto_submitted = $autoSubmitted;
+                $application->quiz_proctoring_status = $proctoringStatus;
+            }
+        } catch (\Throwable $e) {
+            // Safe fallback
+        }
+        if ($proctoringStatus === 'flagged_tab_switch') {
+            $application->company_notes = trim(($application->company_notes ? $application->company_notes . "\n" : '') . "⚠ Proctoring Alert: Quiz was auto-submitted after {$tabSwitches} tab/window switch violation(s).");
+        }
         $application->save();
 
         // Check if application was pending and updated final score qualifies for auto-shortlisting
-        // STRICT RULE: Candidates who failed the minimum education requirement can NEVER be auto-shortlisted!
+        // STRICT RULE: Candidates below minimum education OR flagged for tab-switch cheating can NEVER be auto-shortlisted!
         $previousStatus = $application->status;
-        $isNewlyAutoShortlisted = ($previousStatus === Application::STATUS_PENDING && $finalScore >= 75 && !$isBelowEdu);
+        $isFlaggedCheating = ($proctoringStatus === 'flagged_tab_switch');
+        $isNewlyAutoShortlisted = ($previousStatus === Application::STATUS_PENDING && $finalScore >= 75 && !$isBelowEdu && !$isFlaggedCheating);
         $companyUserId = $application->jobPosting?->company?->user_id;
 
         if ($isNewlyAutoShortlisted) {
@@ -850,14 +1004,17 @@ class QuizController extends Controller
         }
 
         return response()->json([
-            'message'         => 'Quiz submitted successfully',
-            'soft_skill_score'=> $softSkillScore,
-            'similarity_score'=> $similarityScore,
-            'skill_gap_score' => $skillGapScore,
-            'final_score'     => $finalScore,
-            'correct_answers' => $totalCorrect,
-            'total_questions' => $totalQuestions,
-            'quiz_submitted'  => true,
+            'message'                => $autoSubmitted ? 'Quiz auto-submitted due to ' . ($proctoringStatus === 'flagged_tab_switch' ? 'tab-switch violation' : 'timer expiration') : 'Quiz submitted successfully',
+            'soft_skill_score'       => $softSkillScore,
+            'similarity_score'       => $similarityScore,
+            'skill_gap_score'        => $skillGapScore,
+            'final_score'            => $finalScore,
+            'correct_answers'        => $totalCorrect,
+            'total_questions'        => $totalExpectedQuestions,
+            'quiz_submitted'         => true,
+            'quiz_proctoring_status' => $proctoringStatus,
+            'quiz_tab_switches'      => $tabSwitches,
+            'quiz_auto_submitted'    => $autoSubmitted,
         ]);
     }
 }

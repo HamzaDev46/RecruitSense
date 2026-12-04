@@ -270,8 +270,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::put('/quiz-questions/{id}', [QuizController::class, 'update']);
     Route::delete('/quiz-questions/{id}', [QuizController::class, 'destroy']);
 
-    // Quiz routes — Job Seeker takes quiz (per-application & randomized)
+    // Quiz routes — Job Seeker takes quiz (per-application, randomized & proctored)
     Route::get('/applications/{applicationId}/quiz-questions', [QuizController::class, 'getQuestionsForApplication']);
+    Route::post('/applications/{applicationId}/quiz-proctor-event', [QuizController::class, 'recordProctorEvent']);
     Route::get('/companies/{companyId}/quiz-questions', [QuizController::class, 'getQuestionsForCompany']);
     Route::post('/applications/{applicationId}/submit-quiz', [QuizController::class, 'submitAnswers']);
 

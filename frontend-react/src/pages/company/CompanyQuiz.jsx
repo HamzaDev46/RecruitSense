@@ -75,6 +75,7 @@ const CompanyQuiz = () => {
   const [deleting, setDeleting] = useState(false)
   const [previewOpen, setPreviewOpen] = useState(false)
   const [sampleSize, setSampleSize] = useState(10)
+  const [timeLimitMinutes, setTimeLimitMinutes] = useState(10)
   const [updatingSettings, setUpdatingSettings] = useState(false)
   const [deleteAllModalOpen, setDeleteAllModalOpen] = useState(false)
   const [deletingAll, setDeletingAll] = useState(false)
@@ -97,8 +98,13 @@ const CompanyQuiz = () => {
       if (jobsRes.status === 'fulfilled') {
         setJobs(jobsRes.value?.data || [])
       }
-      if (settingsRes.status === 'fulfilled' && settingsRes.value?.data?.quiz_sample_size) {
-        setSampleSize(Number(settingsRes.value.data.quiz_sample_size))
+      if (settingsRes.status === 'fulfilled' && settingsRes.value?.data) {
+        if (settingsRes.value.data.quiz_sample_size) {
+          setSampleSize(Number(settingsRes.value.data.quiz_sample_size))
+        }
+        if (settingsRes.value.data.quiz_time_limit_minutes) {
+          setTimeLimitMinutes(Number(settingsRes.value.data.quiz_time_limit_minutes))
+        }
       }
     }).finally(() => {
       if (active) setLoading(false)
@@ -307,10 +313,24 @@ const CompanyQuiz = () => {
     setSampleSize(size)
     setUpdatingSettings(true)
     try {
-      await api.post('/company/quiz-settings', { quiz_sample_size: size })
+      await api.post('/company/quiz-settings', { quiz_sample_size: size, quiz_time_limit_minutes: timeLimitMinutes })
       toast.success(`Candidate quiz length updated: each applicant receives ${size} MCQs`)
     } catch (err) {
       toast.error('Failed to update candidate quiz length')
+    } finally {
+      setUpdatingSettings(false)
+    }
+  }
+
+  const handleTimeLimitChange = async (newMinutes) => {
+    const minutes = Number(newMinutes)
+    setTimeLimitMinutes(minutes)
+    setUpdatingSettings(true)
+    try {
+      await api.post('/company/quiz-settings', { quiz_sample_size: sampleSize, quiz_time_limit_minutes: minutes })
+      toast.success(`Quiz timer updated: ${minutes} minutes per candidate`)
+    } catch (err) {
+      toast.error('Failed to update quiz timer')
     } finally {
       setUpdatingSettings(false)
     }
@@ -508,21 +528,21 @@ const CompanyQuiz = () => {
                 🛡️
               </div>
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="text-sm font-bold text-gray-900">
-                    Candidate Quiz Length & Anti-Cheating Setting
+                    Candidate Quiz Length, Timer & Anti-Cheating Proctoring
                   </span>
                   <span className="text-[11px] px-2 py-0.5 rounded-full font-semibold bg-emerald-100 text-emerald-800">
-                    Active: {sampleSize} MCQs per applicant
+                    Active: {sampleSize} MCQs · {timeLimitMinutes} min · Tab Lock
                   </span>
                 </div>
                 <p className="text-xs text-gray-500 mt-0.5">
-                  Your question bank has <strong className="text-indigo-700 font-semibold">{questions.length}</strong> questions. Each applicant receives a randomized subset of {sampleSize} questions with shuffled options (A–D).
+                  Bank has <strong className="text-indigo-700 font-semibold">{questions.length}</strong> questions. Each candidate gets a randomized {sampleSize}-MCQ subset, a strict {timeLimitMinutes}-minute server timer, and 3-strike new-tab/window proctoring.
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0 self-end md:self-center">
+            <div className="flex flex-wrap items-center gap-2 shrink-0 self-end md:self-center">
               <label htmlFor="sampleSizeSelect" className="text-xs font-semibold text-gray-700 whitespace-nowrap">
                 Candidate receives:
               </label>
@@ -541,6 +561,23 @@ const CompanyQuiz = () => {
                 <option value={20}>20 MCQs per candidate</option>
                 <option value={25}>25 MCQs per candidate</option>
                 <option value={30}>30 MCQs per candidate (All)</option>
+              </select>
+              <label htmlFor="timeLimitSelect" className="text-xs font-semibold text-gray-700 whitespace-nowrap ml-1">
+                Timer:
+              </label>
+              <select
+                id="timeLimitSelect"
+                value={timeLimitMinutes}
+                onChange={(e) => handleTimeLimitChange(e.target.value)}
+                disabled={updatingSettings}
+                className="h-10 rounded-xl border border-indigo-200 bg-white px-3 text-xs font-bold text-indigo-700 outline-none focus:ring-2 focus:ring-indigo-300 cursor-pointer shadow-sm disabled:opacity-50"
+              >
+                <option value={3}>3 minutes</option>
+                <option value={5}>5 minutes</option>
+                <option value={10}>10 minutes (Default)</option>
+                <option value={15}>15 minutes</option>
+                <option value={20}>20 minutes</option>
+                <option value={30}>30 minutes</option>
               </select>
               {updatingSettings && (
                 <span className="w-4 h-4 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />

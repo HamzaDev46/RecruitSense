@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import {
   AlertTriangle,
@@ -21,6 +21,8 @@ import {
   PlayCircle,
   Search,
   Send,
+  ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Timer,
   TrendingUp,
@@ -291,7 +293,17 @@ const MyApplications = () => {
     answers: {},
     loading: false,
     submitting: false,
+    timeLimitSeconds: 600,
+    remainingSeconds: 600,
+    tabSwitches: 0,
+    maxTabSwitches: 3,
+    warningMessage: '',
   })
+  const quizStateRef = useRef(quizModal)
+  quizStateRef.current = quizModal
+  const autoSubmitTriggeredRef = useRef(false)
+  const lastViolationAtRef = useRef(0)
+  const ignoreBlurRef = useRef(false)
   const [withdrawModal, setWithdrawModal] = useState({
     open: false,
     application: null,
@@ -424,6 +436,9 @@ const MyApplications = () => {
       return
     }
 
+    autoSubmitTriggeredRef.current = false
+    lastViolationAtRef.current = 0
+
     setQuizModal({
       open: true,
       application,
@@ -431,21 +446,45 @@ const MyApplications = () => {
       answers: {},
       loading: true,
       submitting: false,
+      timeLimitSeconds: 600,
+      remainingSeconds: 600,
+      tabSwitches: 0,
+      maxTabSwitches: 3,
+      warningMessage: '',
     })
 
     try {
-      // Fetch role-tailored and randomized questions for this specific application session
+      // Fetch role-tailored and randomized questions + server-side timer for this application
       let res
       try {
         res = await api.get(`/applications/${application.id}/quiz-questions`)
       } catch (err) {
+        if (err?.response?.status === 409) {
+          throw err
+        }
         res = await api.get(`/companies/${companyId}/quiz-questions`)
       }
 
+      const payloadData = res.data
+      const loadedQuestions = Array.isArray(payloadData) ? payloadData : (payloadData?.questions || [])
+      const timeLimitSeconds = Number(payloadData?.time_limit_seconds) || 600
+      const remainingSeconds = payloadData?.remaining_seconds !== undefined
+        ? Number(payloadData.remaining_seconds)
+        : timeLimitSeconds
+      const existingTabSwitches = Number(payloadData?.tab_switches || 0)
+      const maxTabSwitches = Number(payloadData?.max_tab_switches) || 3
+
       setQuizModal((current) => ({
         ...current,
-        questions: res.data || [],
+        questions: loadedQuestions,
         loading: false,
+        timeLimitSeconds,
+        remainingSeconds,
+        tabSwitches: existingTabSwitches,
+        maxTabSwitches,
+        warningMessage: existingTabSwitches > 0
+          ? `Resumed session: ${existingTabSwitches}/${maxTabSwitches} tab switch warning(s) already recorded.`
+          : '',
       }))
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to load quiz')
@@ -457,8 +496,19 @@ const MyApplications = () => {
     }
   }
 
-  const closeQuiz = () => {
-    if (quizModal.submitting) return
+  const closeQuiz = (force = false) => {
+    if (!force && quizStateRef.current.submitting) return
+
+    if (!force && quizStateRef.current.open && quizStateRef.current.questions.length > 0 && !autoSubmitTriggeredRef.current) {
+      ignoreBlurRef.current = true
+      const confirmed = window.confirm(
+        'Your quiz timer continues running on the server even if you close this window. Are you sure you want to pause?'
+      )
+      window.setTimeout(() => {
+        ignoreBlurRef.current = false
+      }, 200)
+      if (!confirmed) return
+    }
 
     setQuizModal({
       open: false,
@@ -467,6 +517,11 @@ const MyApplications = () => {
       answers: {},
       loading: false,
       submitting: false,
+      timeLimitSeconds: 600,
+      remainingSeconds: 600,
+      tabSwitches: 0,
+      maxTabSwitches: 3,
+      warningMessage: '',
     })
   }
 
@@ -480,40 +535,180 @@ const MyApplications = () => {
     }))
   }
 
-  const submitQuiz = async () => {
-    const unanswered = quizModal.questions.find((question) => !quizModal.answers[question.id])
+  const submitQuiz = useCallback(async (submissionReason = 'completed') => {
+    const state = quizStateRef.current
+    if (!state.application || state.submitting) return
 
-    if (unanswered) {
-      toast.error('Please answer every quiz question')
+    const isAuto = submissionReason !== 'completed'
+
+    if (!isAuto) {
+      const unanswered = state.questions.find((question) => !state.answers[question.id])
+      if (unanswered) {
+        toast.error('Please answer every quiz question')
+        return
+      }
+    } else if (autoSubmitTriggeredRef.current) {
       return
+    }
+
+    if (isAuto) {
+      autoSubmitTriggeredRef.current = true
     }
 
     setQuizModal((current) => ({ ...current, submitting: true }))
 
     try {
-      const payload = {
-        answers: quizModal.questions.map((question) => ({
+      const answeredItems = state.questions
+        .filter((question) => Boolean(state.answers[question.id]))
+        .map((question) => ({
           question_id: question.id,
-          selected_answer: quizModal.answers[question.id],
-        })),
-      }
-      const res = await api.post(`/applications/${quizModal.application.id}/submit-quiz`, payload)
+          selected_answer: state.answers[question.id],
+        }))
 
-      updateApplication(quizModal.application.id, {
+      const payload = {
+        answers: answeredItems,
+        tab_switches: state.tabSwitches,
+        auto_submitted: isAuto,
+        submission_reason: submissionReason,
+      }
+      const res = await api.post(`/applications/${state.application.id}/submit-quiz`, payload)
+
+      updateApplication(state.application.id, {
         soft_skill_score: res.data.soft_skill_score,
         final_score: res.data.final_score,
-        quiz_responses_count: quizModal.questions.length,
+        quiz_responses_count: answeredItems.length || state.questions.length,
+        quiz_proctoring_status: res.data.quiz_proctoring_status,
+        quiz_tab_switches: res.data.quiz_tab_switches,
+        quiz_auto_submitted: res.data.quiz_auto_submitted,
       })
-      toast.success(`Quiz submitted. Soft skill score: ${res.data.soft_skill_score}%`)
-      closeQuiz()
+
+      if (submissionReason === 'tab_switch_violation') {
+        toast.error(`Quiz auto-submitted due to repeated tab/window switches (${res.data.soft_skill_score}%).`)
+      } else if (submissionReason === 'time_expired') {
+        toast.error(`Time expired! Quiz was auto-submitted (${res.data.soft_skill_score}%).`)
+      } else {
+        toast.success(`Quiz submitted. Soft skill score: ${res.data.soft_skill_score}%`)
+      }
+      closeQuiz(true)
     } catch (err) {
+      if (isAuto) {
+        autoSubmitTriggeredRef.current = false
+      }
       toast.error(err.response?.data?.message || 'Failed to submit quiz')
     } finally {
       setQuizModal((current) => (
         current.open ? { ...current, submitting: false } : current
       ))
     }
-  }
+  }, [])
+
+  // Live 1-second Countdown Timer while quiz is active
+  useEffect(() => {
+    if (!quizModal.open || quizModal.loading || quizModal.submitting || quizModal.questions.length === 0) {
+      return undefined
+    }
+
+    if (quizModal.remainingSeconds <= 0) {
+      submitQuiz('time_expired')
+      return undefined
+    }
+
+    const interval = window.setInterval(() => {
+      setQuizModal((current) => {
+        if (!current.open || current.submitting) return current
+        const next = Math.max(0, current.remainingSeconds - 1)
+        return { ...current, remainingSeconds: next }
+      })
+    }, 1000)
+
+    return () => window.clearInterval(interval)
+  }, [quizModal.open, quizModal.loading, quizModal.submitting, quizModal.questions.length, quizModal.remainingSeconds <= 0, submitQuiz])
+
+  // Proctoring Guard: detect new tab opens, tab switches, window focus loss, shortcuts, and unload
+  useEffect(() => {
+    if (!quizModal.open || quizModal.loading || quizModal.submitting || quizModal.questions.length === 0) {
+      return undefined
+    }
+
+    const registerViolation = (sourceLabel) => {
+      if (ignoreBlurRef.current) return
+      const now = Date.now()
+      // Debounce simultaneous visibilitychange + blur firing for the same switch
+      if (now - lastViolationAtRef.current < 900) return
+      lastViolationAtRef.current = now
+
+      const currentState = quizStateRef.current
+      if (!currentState.open || currentState.submitting || autoSubmitTriggeredRef.current) return
+
+      const nextCount = (currentState.tabSwitches || 0) + 1
+      const maxAllowed = currentState.maxTabSwitches || 3
+
+      // Persist strike on backend immediately so page refresh cannot bypass counter
+      if (currentState.application?.id) {
+        api.post(`/applications/${currentState.application.id}/quiz-proctor-event`, {
+          event_type: sourceLabel,
+        }).catch(() => {})
+      }
+
+      if (nextCount >= maxAllowed) {
+        setQuizModal((c) => ({
+          ...c,
+          tabSwitches: nextCount,
+          warningMessage: `🚨 Security Violation (${nextCount}/${maxAllowed}): Auto-submitting your quiz due to switching tabs or windows.`,
+        }))
+        submitQuiz('tab_switch_violation')
+      } else {
+        const remainingStrikes = maxAllowed - nextCount
+        const warnText = `⚠️ Tab/window switch detected (${nextCount}/${maxAllowed}). Stay on this tab — ${remainingStrikes} more violation${remainingStrikes === 1 ? '' : 's'} will auto-submit your quiz!`
+        setQuizModal((c) => ({
+          ...c,
+          tabSwitches: nextCount,
+          warningMessage: warnText,
+        }))
+        toast.error(warnText, { duration: 4500 })
+      }
+    }
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        registerViolation('tab_switch')
+      }
+    }
+
+    const handleWindowBlur = () => {
+      registerViolation('window_blur')
+    }
+
+    const handleKeyDown = (event) => {
+      const key = (event.key || '').toLowerCase()
+      const hasModifier = event.ctrlKey || event.metaKey
+      if (
+        event.key === 'F12' ||
+        (hasModifier && ['c', 'x', 'u', 't', 'n'].includes(key)) ||
+        (hasModifier && event.shiftKey && ['i', 'j', 'c'].includes(key))
+      ) {
+        event.preventDefault()
+        toast.error('Copying, DevTools, and new-tab shortcuts are blocked during this proctored quiz.')
+      }
+    }
+
+    const handleBeforeUnload = (event) => {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    window.addEventListener('blur', handleWindowBlur)
+    window.addEventListener('keydown', handleKeyDown)
+    window.addEventListener('beforeunload', handleBeforeUnload)
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+      window.removeEventListener('blur', handleWindowBlur)
+      window.removeEventListener('keydown', handleKeyDown)
+      window.removeEventListener('beforeunload', handleBeforeUnload)
+    }
+  }, [quizModal.open, quizModal.loading, quizModal.submitting, quizModal.questions.length, submitQuiz])
 
   const openWithdraw = (application) => {
     setWithdrawModal({
@@ -1194,29 +1389,78 @@ const MyApplications = () => {
       </div>
 
       {quizModal.open && (
-        <div className="fixed inset-0 z-50 bg-gray-900/40 flex items-center justify-center px-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-3xl max-h-[88vh] overflow-hidden flex flex-col">
-            <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between gap-4">
+        <div
+          className="fixed inset-0 z-50 bg-gray-900/60 backdrop-blur-xs flex items-center justify-center px-4 select-none"
+          onCopy={(e) => {
+            e.preventDefault()
+            toast.error('Copying quiz content is disabled during proctored assessment.')
+          }}
+          onCut={(e) => e.preventDefault()}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            toast.error('Right-click is disabled during proctored quiz.')
+          }}
+        >
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-3xl max-h-[90vh] overflow-hidden flex flex-col">
+            <div className="px-6 py-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-3 bg-white">
               <div>
-                <h2 className="text-xl font-bold text-gray-900">Soft Skills Quiz</h2>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-xl font-bold text-gray-900">Proctored Soft Skills Quiz</h2>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    Anti-Cheat Active
+                  </span>
+                </div>
                 <p className="text-sm text-gray-500 mt-1">
                   {quizModal.application?.job_posting?.title || 'Application quiz'}
                 </p>
               </div>
-              <button
-                onClick={closeQuiz}
-                className="w-9 h-9 rounded-full hover:bg-gray-100 flex items-center justify-center text-gray-500"
-                aria-label="Close quiz"
-              >
-                <X className="w-5 h-5" />
-              </button>
+              <div className="flex items-center gap-2.5">
+                {!quizModal.loading && quizModal.questions.length > 0 && (
+                  <>
+                    <div
+                      className={`px-3 py-1.5 rounded-xl border text-xs font-extrabold flex items-center gap-1.5 ${
+                        quizModal.tabSwitches > 0
+                          ? 'bg-red-50 border-red-200 text-red-700'
+                          : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                      }`}
+                      title="Switching tabs or opening a new tab is monitored"
+                    >
+                      <ShieldAlert className="w-4 h-4" />
+                      <span>Tab Switches: {quizModal.tabSwitches}/{quizModal.maxTabSwitches}</span>
+                    </div>
+                    <div
+                      className={`px-3 py-1.5 rounded-xl border text-sm font-extrabold tabular-nums flex items-center gap-1.5 ${
+                        quizModal.remainingSeconds <= 60
+                          ? 'bg-red-600 border-red-700 text-white animate-pulse'
+                          : quizModal.remainingSeconds <= 120
+                            ? 'bg-amber-50 border-amber-300 text-amber-800'
+                            : 'bg-indigo-50 border-indigo-200 text-indigo-800'
+                      }`}
+                    >
+                      <Timer className="w-4 h-4" />
+                      <span>
+                        {String(Math.floor(quizModal.remainingSeconds / 60)).padStart(2, '0')}:
+                        {String(quizModal.remainingSeconds % 60).padStart(2, '0')}
+                      </span>
+                    </div>
+                  </>
+                )}
+                <button
+                  onClick={() => closeQuiz(false)}
+                  className="w-9 h-9 rounded-full hover:bg-gray-100 flex items-center justify-center text-gray-500"
+                  aria-label="Close quiz"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
             </div>
 
             <div className="px-6 py-5 overflow-y-auto">
               {quizModal.loading ? (
                 <div className="py-16 text-center">
                   <Loader2 className="w-8 h-8 text-indigo-600 animate-spin mx-auto mb-3" />
-                  <p className="text-sm font-semibold text-gray-700">Loading quiz questions...</p>
+                  <p className="text-sm font-semibold text-gray-700">Loading proctored quiz session...</p>
                 </div>
               ) : quizModal.questions.length === 0 ? (
                 <div className="py-16 text-center">
@@ -1226,12 +1470,21 @@ const MyApplications = () => {
                 </div>
               ) : (
                 <div className="space-y-4">
+                  {quizModal.warningMessage && (
+                    <div className="bg-red-50 border border-red-200 rounded-xl p-3.5 flex items-start gap-2.5 text-xs font-bold text-red-800">
+                      <AlertTriangle className="w-4 h-4 text-red-600 flex-shrink-0 mt-0.5" />
+                      <span>{quizModal.warningMessage}</span>
+                    </div>
+                  )}
+
                   <div className="bg-indigo-50 border border-indigo-100 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
-                      <p className="text-sm font-bold text-indigo-900">Answer all questions to submit</p>
-                      <p className="text-xs text-indigo-700 mt-1">This score contributes 20% to your final application match.</p>
+                      <p className="text-sm font-bold text-indigo-900">Proctored Assessment Rules</p>
+                      <p className="text-xs text-indigo-700 mt-1">
+                        Do not open a new tab, switch windows, or copy text. Reaching <strong>{quizModal.maxTabSwitches} tab switches</strong> or letting the timer expire will automatically submit your quiz and notify the recruiter.
+                      </p>
                     </div>
-                    <span className="px-3 py-1 rounded-full bg-white border border-indigo-100 text-indigo-700 text-sm font-bold">
+                    <span className="px-3 py-1 rounded-full bg-white border border-indigo-100 text-indigo-700 text-sm font-bold shrink-0">
                       {answeredQuizCount}/{quizModal.questions.length}
                     </span>
                   </div>
@@ -1282,13 +1535,13 @@ const MyApplications = () => {
               </p>
               <div className="flex items-center gap-2">
                 <button
-                  onClick={closeQuiz}
+                  onClick={() => closeQuiz(false)}
                   className="px-4 py-2 rounded-full border border-gray-200 text-gray-700 text-sm font-semibold hover:bg-gray-50"
                 >
                   Cancel
                 </button>
                 <button
-                  onClick={submitQuiz}
+                  onClick={() => submitQuiz('completed')}
                   disabled={
                     quizModal.loading ||
                     quizModal.submitting ||
