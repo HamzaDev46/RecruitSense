@@ -545,7 +545,7 @@ class QuizController extends Controller
             'time_limit_seconds' => $timeLimitSeconds,
             'remaining_seconds' => $remainingSeconds,
             'started_at' => $startedAtIso,
-            'max_tab_switches' => 3,
+            'max_tab_switches' => 1,
             'tab_switches' => $existingTabSwitches,
         ]);
     }
@@ -570,7 +570,7 @@ class QuizController extends Controller
         if ($application->quizResponses()->exists() || !empty($application->quiz_proctoring_status) || !empty($application->quiz_auto_submitted)) {
             return response()->json([
                 'tab_switches' => (int) ($application->quiz_tab_switches ?? 0),
-                'max_tab_switches' => 3,
+                'max_tab_switches' => 1,
                 'already_submitted' => true,
             ]);
         }
@@ -588,8 +588,8 @@ class QuizController extends Controller
 
         return response()->json([
             'tab_switches' => $tabSwitches,
-            'max_tab_switches' => 3,
-            'should_auto_submit' => $tabSwitches >= 3,
+            'max_tab_switches' => 1,
+            'should_auto_submit' => $tabSwitches >= 1,
         ]);
     }
 
@@ -887,12 +887,10 @@ class QuizController extends Controller
             : 0.0;
 
         $proctoringStatus = 'clean';
-        if ($tabSwitches >= 3 || $submissionReason === 'tab_switch_violation') {
+        if ($tabSwitches >= 1 || $submissionReason === 'tab_switch_violation') {
             $proctoringStatus = 'flagged_tab_switch';
         } elseif ($submissionReason === 'time_expired' || $serverTimeExpired) {
             $proctoringStatus = 'time_expired';
-        } elseif ($tabSwitches > 0) {
-            $proctoringStatus = 'warning';
         }
 
         // Recalculate final score using company's multi-factor rubric policy (Skills, Education, Experience, Quiz)

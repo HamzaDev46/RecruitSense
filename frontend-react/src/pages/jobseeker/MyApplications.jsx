@@ -296,7 +296,7 @@ const MyApplications = () => {
     timeLimitSeconds: 600,
     remainingSeconds: 600,
     tabSwitches: 0,
-    maxTabSwitches: 3,
+    maxTabSwitches: 1,
     warningMessage: '',
   })
   const quizStateRef = useRef(quizModal)
@@ -304,6 +304,7 @@ const MyApplications = () => {
   const autoSubmitTriggeredRef = useRef(false)
   const lastViolationAtRef = useRef(0)
   const ignoreBlurRef = useRef(false)
+  const proctorArmedAtRef = useRef(0)
   const [withdrawModal, setWithdrawModal] = useState({
     open: false,
     application: null,
@@ -438,6 +439,16 @@ const MyApplications = () => {
 
     autoSubmitTriggeredRef.current = false
     lastViolationAtRef.current = 0
+    proctorArmedAtRef.current = Date.now() + 1800
+
+    // Request browser full-screen for distraction-free whole-tab exam lock
+    try {
+      if (document.documentElement?.requestFullscreen && !document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {})
+      }
+    } catch {
+      // Full-tab fixed overlay still enforces full-screen viewport coverage
+    }
 
     setQuizModal({
       open: true,
@@ -449,7 +460,7 @@ const MyApplications = () => {
       timeLimitSeconds: 600,
       remainingSeconds: 600,
       tabSwitches: 0,
-      maxTabSwitches: 3,
+      maxTabSwitches: 1,
       warningMessage: '',
     })
 
@@ -472,7 +483,10 @@ const MyApplications = () => {
         ? Number(payloadData.remaining_seconds)
         : timeLimitSeconds
       const existingTabSwitches = Number(payloadData?.tab_switches || 0)
-      const maxTabSwitches = Number(payloadData?.max_tab_switches) || 3
+      const maxTabSwitches = Number(payloadData?.max_tab_switches) || 1
+
+      // Grace period after questions mount so fullscreen transition does not false-trigger blur
+      proctorArmedAtRef.current = Date.now() + 1200
 
       setQuizModal((current) => ({
         ...current,
@@ -483,10 +497,13 @@ const MyApplications = () => {
         tabSwitches: existingTabSwitches,
         maxTabSwitches,
         warningMessage: existingTabSwitches > 0
-          ? `Resumed session: ${existingTabSwitches}/${maxTabSwitches} tab switch warning(s) already recorded.`
+          ? `Security alert: ${existingTabSwitches} tab switch already recorded.`
           : '',
       }))
     } catch (err) {
+      if (document.fullscreenElement) {
+        document.exitFullscreen?.().catch(() => {})
+      }
       toast.error(err.response?.data?.message || 'Failed to load quiz')
       setQuizModal((current) => ({
         ...current,
@@ -502,12 +519,16 @@ const MyApplications = () => {
     if (!force && quizStateRef.current.open && quizStateRef.current.questions.length > 0 && !autoSubmitTriggeredRef.current) {
       ignoreBlurRef.current = true
       const confirmed = window.confirm(
-        'Your quiz timer continues running on the server even if you close this window. Are you sure you want to pause?'
+        'Your quiz timer continues running on the server even if you close this window. Are you sure you want to exit?'
       )
       window.setTimeout(() => {
         ignoreBlurRef.current = false
-      }, 200)
+      }, 250)
       if (!confirmed) return
+    }
+
+    if (document.fullscreenElement) {
+      document.exitFullscreen?.().catch(() => {})
     }
 
     setQuizModal({
@@ -520,7 +541,7 @@ const MyApplications = () => {
       timeLimitSeconds: 600,
       remainingSeconds: 600,
       tabSwitches: 0,
-      maxTabSwitches: 3,
+      maxTabSwitches: 1,
       warningMessage: '',
     })
   }
@@ -633,7 +654,8 @@ const MyApplications = () => {
     const registerViolation = (sourceLabel) => {
       if (ignoreBlurRef.current) return
       const now = Date.now()
-      // Debounce simultaneous visibilitychange + blur firing for the same switch
+      // Skip initial mount/fullscreen transition window & debounce dual visibility+blur events
+      if (now < proctorArmedAtRef.current) return
       if (now - lastViolationAtRef.current < 900) return
       lastViolationAtRef.current = now
 
@@ -641,7 +663,7 @@ const MyApplications = () => {
       if (!currentState.open || currentState.submitting || autoSubmitTriggeredRef.current) return
 
       const nextCount = (currentState.tabSwitches || 0) + 1
-      const maxAllowed = currentState.maxTabSwitches || 3
+      const maxAllowed = currentState.maxTabSwitches || 1
 
       // Persist strike on backend immediately so page refresh cannot bypass counter
       if (currentState.application?.id) {
@@ -654,7 +676,7 @@ const MyApplications = () => {
         setQuizModal((c) => ({
           ...c,
           tabSwitches: nextCount,
-          warningMessage: `🚨 Security Violation (${nextCount}/${maxAllowed}): Auto-submitting your quiz due to switching tabs or windows.`,
+          warningMessage: `🚨 Security Violation: Auto-submitting your quiz immediately because you switched tabs or opened another window.`,
         }))
         submitQuiz('tab_switch_violation')
       } else {
@@ -1390,7 +1412,7 @@ const MyApplications = () => {
 
       {quizModal.open && (
         <div
-          className="fixed inset-0 z-50 bg-gray-900/60 backdrop-blur-xs flex items-center justify-center px-4 select-none"
+          className="fixed inset-0 z-[100] w-screen h-screen bg-slate-50 flex flex-col select-none overflow-hidden"
           onCopy={(e) => {
             e.preventDefault()
             toast.error('Copying quiz content is disabled during proctored assessment.')
@@ -1401,18 +1423,18 @@ const MyApplications = () => {
             toast.error('Right-click is disabled during proctored quiz.')
           }}
         >
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-3xl max-h-[90vh] overflow-hidden flex flex-col">
-            <div className="px-6 py-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-3 bg-white">
+          <div className="bg-white w-full h-full flex flex-col">
+            <div className="px-4 sm:px-8 py-4 border-b border-gray-200 flex flex-wrap items-center justify-between gap-3 bg-white shadow-2xs">
               <div>
                 <div className="flex items-center gap-2">
-                  <h2 className="text-xl font-bold text-gray-900">Proctored Soft Skills Quiz</h2>
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                  <h2 className="text-xl font-bold text-gray-900">Proctored Full-Screen Assessment</h2>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-red-50 text-red-700 border border-red-200">
                     <ShieldCheck className="w-3.5 h-3.5" />
-                    Anti-Cheat Active
+                    Zero-Tolerance Tab Lock
                   </span>
                 </div>
-                <p className="text-sm text-gray-500 mt-1">
-                  {quizModal.application?.job_posting?.title || 'Application quiz'}
+                <p className="text-sm text-gray-500 mt-0.5">
+                  {quizModal.application?.job_posting?.title || 'Application quiz'} · Whole-tab secure exam environment
                 </p>
               </div>
               <div className="flex items-center gap-2.5">
@@ -1424,13 +1446,13 @@ const MyApplications = () => {
                           ? 'bg-red-50 border-red-200 text-red-700'
                           : 'bg-emerald-50 border-emerald-200 text-emerald-700'
                       }`}
-                      title="Switching tabs or opening a new tab is monitored"
+                      title="Strict 1-Attempt Lock: Any tab switch auto-submits the quiz"
                     >
                       <ShieldAlert className="w-4 h-4" />
-                      <span>Tab Switches: {quizModal.tabSwitches}/{quizModal.maxTabSwitches}</span>
+                      <span>Strict Mode · Switches: {quizModal.tabSwitches}/{quizModal.maxTabSwitches}</span>
                     </div>
                     <div
-                      className={`px-3 py-1.5 rounded-xl border text-sm font-extrabold tabular-nums flex items-center gap-1.5 ${
+                      className={`px-3.5 py-1.5 rounded-xl border text-sm font-extrabold tabular-nums flex items-center gap-1.5 ${
                         quizModal.remainingSeconds <= 60
                           ? 'bg-red-600 border-red-700 text-white animate-pulse'
                           : quizModal.remainingSeconds <= 120
@@ -1456,14 +1478,15 @@ const MyApplications = () => {
               </div>
             </div>
 
-            <div className="px-6 py-5 overflow-y-auto">
+            <div className="flex-1 overflow-y-auto bg-slate-50/70 px-4 sm:px-8 py-6">
+              <div className="max-w-4xl mx-auto">
               {quizModal.loading ? (
-                <div className="py-16 text-center">
-                  <Loader2 className="w-8 h-8 text-indigo-600 animate-spin mx-auto mb-3" />
-                  <p className="text-sm font-semibold text-gray-700">Loading proctored quiz session...</p>
+                <div className="py-24 text-center">
+                  <Loader2 className="w-9 h-9 text-indigo-600 animate-spin mx-auto mb-3" />
+                  <p className="text-sm font-semibold text-gray-700">Launching full-tab proctored quiz session...</p>
                 </div>
               ) : quizModal.questions.length === 0 ? (
-                <div className="py-16 text-center">
+                <div className="py-24 text-center">
                   <Brain className="w-12 h-12 text-gray-300 mx-auto mb-3" />
                   <h3 className="font-bold text-gray-900">No quiz available</h3>
                   <p className="text-sm text-gray-500 mt-1">This company has not added soft-skill questions yet.</p>
@@ -1479,9 +1502,9 @@ const MyApplications = () => {
 
                   <div className="bg-indigo-50 border border-indigo-100 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div>
-                      <p className="text-sm font-bold text-indigo-900">Proctored Assessment Rules</p>
+                      <p className="text-sm font-bold text-indigo-900">Strict Single-Attempt Proctored Mode</p>
                       <p className="text-xs text-indigo-700 mt-1">
-                        Do not open a new tab, switch windows, or copy text. Reaching <strong>{quizModal.maxTabSwitches} tab switches</strong> or letting the timer expire will automatically submit your quiz and notify the recruiter.
+                        This exam runs across the entire tab. <strong>Any new tab open, tab switch, or window change (even 1 attempt)</strong> or timer expiry will <strong>immediately auto-submit</strong> your quiz and flag the recruiter.
                       </p>
                     </div>
                     <span className="px-3 py-1 rounded-full bg-white border border-indigo-100 text-indigo-700 text-sm font-bold shrink-0">
@@ -1490,7 +1513,7 @@ const MyApplications = () => {
                   </div>
 
                   {quizModal.questions.map((question, index) => (
-                    <div key={question.id} className="border border-gray-100 rounded-xl p-4">
+                    <div key={question.id} className="bg-white border border-gray-200/80 rounded-2xl p-5 shadow-2xs">
                       <div className="flex items-start justify-between gap-3 mb-3">
                         <div>
                           <span className="text-xs font-bold uppercase tracking-wide text-indigo-600">
@@ -1502,7 +1525,7 @@ const MyApplications = () => {
                         </div>
                       </div>
 
-                      <div className="grid sm:grid-cols-2 gap-2">
+                      <div className="grid sm:grid-cols-2 gap-2.5">
                         {(Array.isArray(question.options) ? question.options : []).map((option) => {
                           const optionLabel = String(option)
                           const selected = quizModal.answers[question.id] === optionLabel
@@ -1511,7 +1534,7 @@ const MyApplications = () => {
                             <button
                               key={optionLabel}
                               onClick={() => selectAnswer(question.id, optionLabel)}
-                              className={`text-left px-3 py-2.5 rounded-lg border text-sm font-semibold transition-colors ${selected
+                              className={`text-left px-4 py-3 rounded-xl border text-sm font-semibold transition-colors ${selected
                                 ? 'bg-indigo-600 border-indigo-600 text-white'
                                 : 'bg-white border-gray-200 text-gray-700 hover:border-indigo-200 hover:text-indigo-700'
                                 }`}
@@ -1525,9 +1548,11 @@ const MyApplications = () => {
                   ))}
                 </div>
               )}
+              </div>
             </div>
 
-            <div className="px-6 py-4 border-t border-gray-100 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="px-4 sm:px-8 py-4 border-t border-gray-200 bg-white">
+              <div className="max-w-4xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <p className="text-xs text-gray-500">
                 {quizModal.questions.length > 0
                   ? `${quizModal.questions.length - answeredQuizCount} questions remaining`
@@ -1557,6 +1582,7 @@ const MyApplications = () => {
                   )}
                   {quizModal.submitting ? 'Submitting...' : 'Submit quiz'}
                 </button>
+              </div>
               </div>
             </div>
           </div>

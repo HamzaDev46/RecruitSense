@@ -537,7 +537,7 @@ const CompanyQuiz = () => {
                   </span>
                 </div>
                 <p className="text-xs text-gray-500 mt-0.5">
-                  Bank has <strong className="text-indigo-700 font-semibold">{questions.length}</strong> questions. Each candidate gets a randomized {sampleSize}-MCQ subset, a strict {timeLimitMinutes}-minute server timer, and 3-strike new-tab/window proctoring.
+                  Bank has <strong className="text-indigo-700 font-semibold">{questions.length}</strong> questions. Each candidate gets a randomized {sampleSize}-MCQ subset in full-tab exam mode with a strict {timeLimitMinutes}-minute server timer and instant auto-submit on any tab/window switch.
                 </p>
               </div>
             </div>
