@@ -2453,7 +2453,9 @@ const CompanyApplicants = () => {
                                 ? `🚨 Proctoring Alert: Auto-submitted immediately upon tab/window switch violation (${selectedApplication.quiz_tab_switches || 1} switch detected)`
                                 : selectedApplication.quiz_proctoring_status === 'time_expired'
                                   ? '⏱ Timer Expired: Quiz auto-submitted when countdown reached 00:00'
-                                  : selectedApplication.quiz_proctoring_status === 'warning'
+                                  : selectedApplication.quiz_proctoring_status === 'early_exit'
+                                    ? '🚪 Closed Early: Candidate exited quiz (auto-submitted)'
+                                    : selectedApplication.quiz_proctoring_status === 'warning'
                                     ? `⚠ Proctoring Notice: ${selectedApplication.quiz_tab_switches || 1} tab switch(es) recorded`
                                     : '🛡️ Clean Proctored Session (0 tab switches)'}
                             </span>

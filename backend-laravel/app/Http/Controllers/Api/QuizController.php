@@ -798,7 +798,7 @@ class QuizController extends Controller
             'answers.*.selected_answer'    => 'required|string',
             'tab_switches'                 => 'nullable|integer|min:0|max:100',
             'auto_submitted'               => 'nullable|boolean',
-            'submission_reason'            => 'nullable|string|in:completed,time_expired,tab_switch_violation',
+            'submission_reason'            => 'nullable|string|in:completed,time_expired,tab_switch_violation,early_exit',
         ]);
 
         if ($validator->fails()) {
@@ -891,6 +891,8 @@ class QuizController extends Controller
             $proctoringStatus = 'flagged_tab_switch';
         } elseif ($submissionReason === 'time_expired' || $serverTimeExpired) {
             $proctoringStatus = 'time_expired';
+        } elseif ($submissionReason === 'early_exit') {
+            $proctoringStatus = 'early_exit';
         }
 
         // Recalculate final score using company's multi-factor rubric policy (Skills, Education, Experience, Quiz)
@@ -1002,7 +1004,13 @@ class QuizController extends Controller
         }
 
         return response()->json([
-            'message'                => $autoSubmitted ? 'Quiz auto-submitted due to ' . ($proctoringStatus === 'flagged_tab_switch' ? 'tab-switch violation' : 'timer expiration') : 'Quiz submitted successfully',
+            'message'                => $autoSubmitted
+                ? ($proctoringStatus === 'flagged_tab_switch'
+                    ? 'Quiz auto-submitted due to tab-switch violation'
+                    : ($proctoringStatus === 'early_exit'
+                        ? 'Quiz auto-submitted upon closing exam'
+                        : 'Quiz auto-submitted due to timer expiration'))
+                : 'Quiz submitted successfully',
             'soft_skill_score'       => $softSkillScore,
             'similarity_score'       => $similarityScore,
             'skill_gap_score'        => $skillGapScore,
